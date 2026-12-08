@@ -1,0 +1,19 @@
+# Render.com Blueprint for 1-Click Cloud Deployment
+# Integrated Safety & Fishing Advisory System - NIE Mysuru Dept. of ECE
+services:
+  - type: web
+    name: icg-maritime-safety-system
+    runtime: node
+    plan: free
+    buildCommand: npm run build:prod
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DB_USE_FALLBACK
+        value: "true"
+      - key: MQTT_EMBEDDED_ENABLED
+        value: "true"
+      - key: JWT_SECRET
+        generateValue: true

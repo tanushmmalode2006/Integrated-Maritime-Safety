@@ -1,0 +1,573 @@
+import React, { useState, useRef, useEffect } from 'react';
+import {
+  Cpu,
+  Satellite,
+  Radio,
+  Usb,
+  Wifi,
+  AlertTriangle,
+  CheckCircle2,
+  MapPin,
+  Terminal,
+  ShieldAlert,
+  RefreshCw,
+  Zap,
+  Unplug,
+} from 'lucide-react';
+import { HardwareNodeStatus } from '../types';
+import { api } from '../services/api';
+
+interface HardwareLinkViewProps {
+  hardwareNodes: HardwareNodeStatus[];
+  onRefresh: () => void;
+  onLocateBoatOnMap: (boatId: string) => void;
+}
+
+export const HardwareLinkView: React.FC<HardwareLinkViewProps> = ({
+  hardwareNodes,
+  onRefresh,
+  onLocateBoatOnMap,
+}) => {
+  const [serialConnected, setSerialConnected] = useState<boolean>(false);
+  const [serialLogs, setSerialLogs] = useState<string[]>([]);
+  const [serialError, setSerialError] = useState<string>('');
+  const [packetsForwarded, setPacketsForwarded] = useState<number>(0);
+
+  const portRef = useRef<any>(null);
+  const readerRef = useRef<ReadableStreamDefaultReader<string> | null>(null);
+  const writerRef = useRef<WritableStreamDefaultWriter<string> | null>(null);
+  const keepReadingRef = useRef<boolean>(false);
+
+  const appendLog = (line: string) => {
+    const time = new Date().toLocaleTimeString('en-IN', { hour12: false });
+    setSerialLogs((prev) => [`[${time}] ${line}`, ...prev].slice(0, 80));
+  };
+
+  const webSerialSupported = typeof navigator !== 'undefined' && 'serial' in navigator;
+
+  const handleSerialLine = async (line: string) => {
+    const trimmed = line.trim();
+    if (!trimmed) return;
+
+    if (trimmed.startsWith('HW_TELEMETRY:')) {
+      const jsonStr = trimmed.slice('HW_TELEMETRY:'.length).trim();
+      try {
+        const payload = JSON.parse(jsonStr);
+        payload.comm_mode = 'USB_SERIAL_BRIDGE';
+        await api.ingestHardwareTelemetry(payload);
+        setPacketsForwarded((n) => n + 1);
+        appendLog(
+          `TELEMETRY -> ${payload.boat_id} | GPS: ${
+            payload.gps_valid
+              ? `${Number(payload.latitude).toFixed(5)}°N, ${Number(payload.longitude).toFixed(5)}°E (${payload.satellites} sats)`
+              : `SEARCHING (${payload.satellites ?? 0} sats)`
+          } | SIM800L CSQ: ${payload.sim800l_csq ?? 99}`
+        );
+        onRefresh();
+      } catch (e: any) {
+        appendLog(`JSON Parse Error: ${e.message}`);
+      }
+    } else if (trimmed.startsWith('HW_SOS:')) {
+      const jsonStr = trimmed.slice('HW_SOS:'.length).trim();
+      try {
+        const payload = JSON.parse(jsonStr);
+        await api.ingestHardwareSos(payload);
+        appendLog(`🚨 HARDWARE SOS FORWARDED -> Event ${payload.event_id}`);
+        onRefresh();
+      } catch (e: any) {
+        appendLog(`SOS Parse Error: ${e.message}`);
+      }
+    } else {
+      appendLog(trimmed);
+    }
+  };
+
+  const connectUsbSerial = async () => {
+    if (!webSerialSupported) {
+      setSerialError('Web Serial API requires Google Chrome or Microsoft Edge on localhost.');
+      return;
+    }
+
+    setSerialError('');
+    try {
+      const port = await (navigator as any).serial.requestPort();
+      await port.open({ baudRate: 115200 });
+      portRef.current = port;
+      keepReadingRef.current = true;
+      setSerialConnected(true);
+      appendLog('USB Serial connected at 115200 baud (ESP32 CP2102). Listening for live hardware packets...');
+
+      // Setup writer for outgoing serial commands
+      const textEncoder = new TextEncoderStream();
+      textEncoder.readable.pipeTo(port.writable);
+      writerRef.current = textEncoder.writable.getWriter();
+
+      // Setup reader loop
+      const textDecoder = new TextDecoderStream();
+      port.readable.pipeTo(textDecoder.writable);
+      const reader = textDecoder.readable.getReader();
+      readerRef.current = reader;
+
+      let buffer = '';
+      while (keepReadingRef.current) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        if (value) {
+          buffer += value;
+          const lines = buffer.split('\n');
+          buffer = lines.pop() || '';
+          for (const line of lines) {
+            await handleSerialLine(line);
+          }
+        }
+      }
+    } catch (err: any) {
+      if (err.name !== 'NotFoundError') {
+        setSerialError(err.message || 'Failed to open COM port. Close Arduino Serial Monitor if it is open.');
+        appendLog(`USB Error: ${err.message}`);
+      }
+      setSerialConnected(false);
+    }
+  };
+
+  const disconnectUsbSerial = async () => {
+    keepReadingRef.current = false;
+    try {
+      if (readerRef.current) {
+        await readerRef.current.cancel();
+        readerRef.current.releaseLock();
+      }
+      if (writerRef.current) {
+        await writerRef.current.close();
+      }
+      if (portRef.current) {
+        await portRef.current.close();
+      }
+    } catch {
+      // Ignore cleanup warnings
+    } finally {
+      portRef.current = null;
+      readerRef.current = null;
+      writerRef.current = null;
+      setSerialConnected(false);
+      appendLog('USB Serial port disconnected.');
+    }
+  };
+
+  const sendSerialCommand = async (cmd: string) => {
+    if (!writerRef.current) return;
+    try {
+      await writerRef.current.write(`${cmd}\n`);
+      appendLog(`CMD SENT -> ${cmd}`);
+    } catch (err: any) {
+      appendLog(`CMD Error: ${err.message}`);
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      if (portRef.current) {
+        keepReadingRef.current = false;
+      }
+    };
+  }, []);
+
+  const activeNode = hardwareNodes[0] || null;
+
+  return (
+    <div className="space-y-6 font-sans">
+      {/* Top Hardware Connection Bar */}
+      <div className="bg-white border border-slate-200 rounded-xl p-6 shadow-sm flex flex-wrap items-center justify-between gap-4">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <span className="px-2.5 py-0.5 rounded bg-blue-900 text-white text-[10px] font-mono font-bold uppercase tracking-wider">
+              PHYSICAL HARDWARE INTERFACE
+            </span>
+            <span className="text-xs font-mono text-slate-500">
+              ESP32-38Pin (CP2102) + u-blox NEO-6M + SIMCom SIM800L
+            </span>
+          </div>
+          <h2 className="text-lg font-extrabold text-slate-900 flex items-center gap-2">
+            <Cpu className="w-5 h-5 text-blue-800" />
+            <span>Live Hardware Telemetry &amp; USB / Wi-Fi / Cellular Link</span>
+          </h2>
+          <p className="text-xs text-slate-600 max-w-2xl">
+            Connect your physical ESP32 directly via <strong>USB Cable</strong> in Chrome/Edge below, or stream over{' '}
+            <strong>Wi-Fi LAN</strong> (<code className="text-blue-800 font-mono">POST /api/hardware/telemetry</code>),{' '}
+            <strong>SIM800L 2G GPRS</strong>, or <code className="text-blue-800 font-mono">tools/hardware_bridge.py</code>.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          {!serialConnected ? (
+            <button
+              onClick={connectUsbSerial}
+              className="px-4 py-2.5 bg-blue-900 hover:bg-blue-800 text-white font-bold text-xs rounded-lg shadow flex items-center gap-2 transition-colors"
+            >
+              <Usb className="w-4 h-4 text-amber-300" />
+              <span>Connect ESP32 via USB</span>
+            </button>
+          ) : (
+            <button
+              onClick={disconnectUsbSerial}
+              className="px-4 py-2.5 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs rounded-lg shadow flex items-center gap-2 transition-colors"
+            >
+              <Unplug className="w-4 h-4" />
+              <span>Disconnect USB ({packetsForwarded} pkts)</span>
+            </button>
+          )}
+
+          <button
+            onClick={onRefresh}
+            className="px-3 py-2.5 bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 font-bold text-xs rounded-lg flex items-center gap-1.5 transition-colors"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Refresh</span>
+          </button>
+        </div>
+      </div>
+
+      {serialError && (
+        <div className="p-4 bg-rose-50 border border-rose-300 rounded-xl text-xs text-rose-900 flex items-center gap-2.5 font-medium">
+          <AlertTriangle className="w-4 h-4 text-rose-600 flex-shrink-0" />
+          <span>{serialError}</span>
+        </div>
+      )}
+
+      {/* USB Interactive Hardware Controls (When connected via Web Serial) */}
+      {serialConnected && (
+        <div className="bg-blue-950 text-white rounded-xl p-4 flex flex-wrap items-center justify-between gap-3 shadow">
+          <div className="flex items-center gap-2.5 text-xs">
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
+            <span className="font-bold">USB SERIAL LINK ACTIVE (115200 bps)</span>
+            <span className="text-blue-300 font-mono">Packets forwarded to live map: {packetsForwarded}</span>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={() => sendSerialCommand('PING')}
+              className="px-2.5 py-1 bg-white/10 hover:bg-white/20 rounded text-[11px] font-mono font-bold"
+            >
+              PING ESP32
+            </button>
+            <button
+              onClick={() => sendSerialCommand('SIM_TEST')}
+              className="px-2.5 py-1 bg-white/10 hover:bg-white/20 rounded text-[11px] font-mono font-bold"
+            >
+              QUERY SIM800L
+            </button>
+            <button
+              onClick={() => sendSerialCommand('SOS')}
+              className="px-2.5 py-1 bg-rose-600 hover:bg-rose-500 rounded text-[11px] font-mono font-bold"
+            >
+              TRIGGER HW SOS
+            </button>
+            <button
+              onClick={() => sendSerialCommand('CLEAR_SOS')}
+              className="px-2.5 py-1 bg-emerald-700 hover:bg-emerald-600 rounded text-[11px] font-mono font-bold"
+            >
+              CLEAR SOS
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Live Hardware Diagnostic Cards */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        {/* Card 1: u-blox NEO-6M GPS Module */}
+        <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-4">
+          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+            <div className="flex items-center gap-2">
+              <Satellite className="w-5 h-5 text-blue-700" />
+              <div>
+                <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-900">
+                  u-blox NEO-6M GPS
+                </h3>
+                <span className="text-[10px] font-mono text-slate-500">UART2 • G16 (RX) / G17 (TX)</span>
+              </div>
+            </div>
+            <span
+              className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
+                activeNode?.gps.fix_valid
+                  ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                  : 'bg-amber-100 text-amber-800 border border-amber-300'
+              }`}
+            >
+              {activeNode ? (activeNode.gps.fix_valid ? '3D FIX LOCKED' : 'SEARCHING SATS') : 'AWAITING DATA'}
+            </span>
+          </div>
+
+          <div className="space-y-2 text-xs font-mono">
+            <div className="flex justify-between">
+              <span className="text-slate-500">Latitude:</span>
+              <strong className="text-slate-900">
+                {activeNode?.gps.fix_valid ? `${activeNode.gps.latitude.toFixed(6)}° N` : '0.000000° (No Fix)'}
+              </strong>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-500">Longitude:</span>
+              <strong className="text-slate-900">
+                {activeNode?.gps.fix_valid ? `${activeNode.gps.longitude.toFixed(6)}° E` : '0.000000° (No Fix)'}
+              </strong>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-500">Satellites / HDOP:</span>
+              <strong className="text-blue-900">
+                {activeNode ? `${activeNode.gps.satellites} sats / ${activeNode.gps.hdop.toFixed(1)}` : '--'}
+              </strong>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-500">Speed / Heading:</span>
+              <strong className="text-slate-800">
+                {activeNode ? `${activeNode.gps.speed_knots.toFixed(1)} kts / ${activeNode.gps.heading_deg.toFixed(0)}°` : '--'}
+              </strong>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-500">Altitude / UTC:</span>
+              <strong className="text-slate-700 text-[11px]">
+                {activeNode ? `${activeNode.gps.altitude_m.toFixed(1)}m` : '--'}
+              </strong>
+            </div>
+          </div>
+
+          <button
+            disabled={!activeNode?.gps.fix_valid}
+            onClick={() => activeNode && onLocateBoatOnMap(activeNode.boat_id)}
+            className="w-full py-2 bg-blue-900 hover:bg-blue-800 disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-bold rounded-lg transition-colors flex items-center justify-center gap-1.5"
+          >
+            <MapPin className="w-3.5 h-3.5" />
+            <span>Locate Live Boat on Satellite Map</span>
+          </button>
+        </div>
+
+        {/* Card 2: SIMCom SIM800L Cellular Module */}
+        <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-4">
+          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+            <div className="flex items-center gap-2">
+              <Radio className="w-5 h-5 text-emerald-700" />
+              <div>
+                <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-900">
+                  SIMCom SIM800L (2G)
+                </h3>
+                <span className="text-[10px] font-mono text-slate-500">UART1 • G26 (RX) / G27 (TX)</span>
+              </div>
+            </div>
+            <span
+              className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
+                activeNode?.cellular.network_registered
+                  ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                  : activeNode?.cellular.at_ready
+                  ? 'bg-amber-100 text-amber-800 border border-amber-300'
+                  : 'bg-slate-100 text-slate-600 border border-slate-300'
+              }`}
+            >
+              {activeNode ? activeNode.cellular.registration_text : 'AWAITING DATA'}
+            </span>
+          </div>
+
+          <div className="space-y-2 text-xs font-mono">
+            <div className="flex justify-between">
+              <span className="text-slate-500">Modem AT Health:</span>
+              <strong className={activeNode?.cellular.at_ready ? 'text-emerald-700' : 'text-rose-600'}>
+                {activeNode ? (activeNode.cellular.at_ready ? 'AT OK (RESPONSIVE)' : 'NO RESPONSE') : '--'}
+              </strong>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-500">SIM Card Slot:</span>
+              <strong className={activeNode?.cellular.sim_inserted ? 'text-emerald-700' : 'text-amber-700'}>
+                {activeNode ? (activeNode.cellular.sim_inserted ? 'READY (2G SIM)' : 'NOT INSERTED / PIN') : '--'}
+              </strong>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-500">Signal CSQ / RSSI:</span>
+              <strong className="text-blue-900">
+                {activeNode
+                  ? `CSQ ${activeNode.cellular.csq} (${
+                      activeNode.cellular.rssi_dbm !== null ? `${activeNode.cellular.rssi_dbm} dBm` : 'N/A'
+                    })`
+                  : '--'}
+              </strong>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-500">Carrier Operator:</span>
+              <strong className="text-slate-800">{activeNode ? activeNode.cellular.operator_name : '--'}</strong>
+            </div>
+          </div>
+
+          <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-900 leading-snug">
+            <strong>Power &amp; SIM Note:</strong> Power SIM800L with <strong>3.7V–4.2V (2A)</strong> external battery/buck (common GND with ESP32). Uses a <strong>2G SIM</strong> (Airtel/Vi/BSNL).
+          </div>
+        </div>
+
+        {/* Card 3: ESP32 Onboard Safety State & Link Transport */}
+        <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-4">
+          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+            <div className="flex items-center gap-2">
+              <Wifi className="w-5 h-5 text-indigo-700" />
+              <div>
+                <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-900">
+                  ESP32 Local Safety Node
+                </h3>
+                <span className="text-[10px] font-mono text-slate-500">
+                  {activeNode ? activeNode.device_id : 'ESP32-38PIN (CP2102)'}
+                </span>
+              </div>
+            </div>
+            <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-blue-50 text-blue-900 border border-blue-200">
+              {activeNode ? activeNode.transport_mode : 'OFFLINE'}
+            </span>
+          </div>
+
+          <div className="space-y-2 text-xs font-mono">
+            <div className="flex justify-between">
+              <span className="text-slate-500">Mapped Vessel ID:</span>
+              <strong className="text-blue-900">{activeNode ? activeNode.boat_id : 'BOAT_001 (Sagar Kanya)'}</strong>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-500">ESP32 Local Geofence:</span>
+              <strong className="text-slate-900">{activeNode ? activeNode.boundary.local_state : '--'}</strong>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-500">Coast Guard Zone:</span>
+              <strong className="text-slate-800 truncate max-w-[170px]" title={activeNode?.boundary.zone_name}>
+                {activeNode ? activeNode.boundary.zone_name : '--'}
+              </strong>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-500">Total Live Packets:</span>
+              <strong className="text-emerald-700">{activeNode ? activeNode.packet_count : 0}</strong>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-500">Last Telemetry Seen:</span>
+              <strong className="text-slate-700 text-[11px]">
+                {activeNode ? new Date(activeNode.last_seen_at).toLocaleTimeString() : 'Waiting...'}
+              </strong>
+            </div>
+          </div>
+
+          <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-900 flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-700 flex-shrink-0" />
+            <span>
+              Press <strong>BOOT (G0)</strong> button on your ESP32 anytime to fire a real physical SOS alert!
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Exact Wiring Diagram & Live Serial Console */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        {/* Pinout Table matched to User's Photos */}
+        <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-3">
+          <h3 className="text-xs font-extrabold uppercase tracking-wider text-blue-950 border-b border-slate-200 pb-2 flex items-center gap-2">
+            <Zap className="w-4 h-4 text-amber-600" />
+            <span>Exact Pin Wiring (38-Pin ESP32 + NEO-6M + SIM800L)</span>
+          </h3>
+
+          <div className="overflow-x-auto text-xs">
+            <table className="w-full text-left font-mono border-collapse">
+              <thead>
+                <tr className="bg-slate-100 text-slate-600 text-[10px] uppercase">
+                  <th className="p-2 border border-slate-200">Module Pin</th>
+                  <th className="p-2 border border-slate-200">ESP32 Pin</th>
+                  <th className="p-2 border border-slate-200">Notes</th>
+                </tr>
+              </thead>
+              <tbody className="text-[11px]">
+                <tr>
+                  <td className="p-2 border border-slate-200 font-bold text-blue-900">NEO-6M VCC</td>
+                  <td className="p-2 border border-slate-200 font-bold">U5 (5V)</td>
+                  <td className="p-2 border border-slate-200 text-slate-600">Or 3U3 (3.3V)</td>
+                </tr>
+                <tr>
+                  <td className="p-2 border border-slate-200 font-bold text-blue-900">NEO-6M GND</td>
+                  <td className="p-2 border border-slate-200 font-bold">GND</td>
+                  <td className="p-2 border border-slate-200 text-slate-600">Common ground</td>
+                </tr>
+                <tr>
+                  <td className="p-2 border border-slate-200 font-bold text-blue-900">NEO-6M TX</td>
+                  <td className="p-2 border border-slate-200 font-bold text-emerald-700">G16 (RX2)</td>
+                  <td className="p-2 border border-slate-200 text-slate-600">9600 baud NMEA</td>
+                </tr>
+                <tr>
+                  <td className="p-2 border border-slate-200 font-bold text-blue-900">NEO-6M RX</td>
+                  <td className="p-2 border border-slate-200 font-bold text-emerald-700">G17 (TX2)</td>
+                  <td className="p-2 border border-slate-200 text-slate-600">Crossed TX↔RX</td>
+                </tr>
+                <tr className="bg-amber-50/40">
+                  <td className="p-2 border border-slate-200 font-bold text-rose-800">SIM800L VCC</td>
+                  <td className="p-2 border border-slate-200 font-bold text-rose-700">3.7V–4.2V Ext</td>
+                  <td className="p-2 border border-slate-200 text-rose-700">2A Li-Po / Buck!</td>
+                </tr>
+                <tr>
+                  <td className="p-2 border border-slate-200 font-bold text-rose-800">SIM800L GND</td>
+                  <td className="p-2 border border-slate-200 font-bold">GND</td>
+                  <td className="p-2 border border-slate-200 text-slate-600">Tie to ESP32 GND</td>
+                </tr>
+                <tr>
+                  <td className="p-2 border border-slate-200 font-bold text-rose-800">SIM800L TXD</td>
+                  <td className="p-2 border border-slate-200 font-bold text-emerald-700">G26 (RX1)</td>
+                  <td className="p-2 border border-slate-200 text-slate-600">9600 baud AT</td>
+                </tr>
+                <tr>
+                  <td className="p-2 border border-slate-200 font-bold text-rose-800">SIM800L RXD</td>
+                  <td className="p-2 border border-slate-200 font-bold text-emerald-700">G27 (TX1)</td>
+                  <td className="p-2 border border-slate-200 text-slate-600">1k/2.2k divider ideal</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* Live Hardware Stream Console */}
+        <div className="lg:col-span-7 bg-slate-950 text-slate-200 border border-slate-800 rounded-xl p-5 shadow-sm flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between border-b border-slate-800 pb-2.5 mb-3">
+              <div className="flex items-center gap-2 text-xs font-mono font-bold text-emerald-400">
+                <Terminal className="w-4 h-4" />
+                <span>LIVE HARDWARE TELEMETRY &amp; SERIAL STREAM</span>
+              </div>
+              <button
+                onClick={() => setSerialLogs([])}
+                className="text-[10px] font-mono text-slate-400 hover:text-white px-2 py-0.5 rounded bg-slate-800"
+              >
+                Clear Log
+              </button>
+            </div>
+
+            <div className="h-64 overflow-y-auto font-mono text-[11px] space-y-1.5 pr-1">
+              {serialLogs.length === 0 ? (
+                <div className="text-slate-500 py-10 text-center space-y-2">
+                  <p>No USB Serial stream open in browser yet.</p>
+                  <p className="text-[10px] text-slate-400">
+                    Click <strong>&ldquo;Connect ESP32 via USB&rdquo;</strong> above to stream live COM data, or flash{' '}
+                    <code className="text-amber-300">arduino_live_tracker.ino</code> and stream over Wi-Fi / Python Bridge.
+                  </p>
+                </div>
+              ) : (
+                serialLogs.map((log, i) => (
+                  <div
+                    key={i}
+                    className={`leading-relaxed break-all ${
+                      log.includes('SOS')
+                        ? 'text-rose-400 font-bold'
+                        : log.includes('TELEMETRY')
+                        ? 'text-emerald-300'
+                        : 'text-slate-300'
+                    }`}
+                  >
+                    {log}
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+
+          {activeNode?.raw_nmea && (
+            <div className="mt-3 pt-2.5 border-t border-slate-800 text-[10px] font-mono text-sky-300 truncate">
+              LAST NMEA: {activeNode.raw_nmea}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

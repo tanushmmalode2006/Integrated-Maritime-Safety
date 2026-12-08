@@ -1,0 +1,20 @@
+{
+  "name": "maritime-fleet-simulator",
+  "version": "1.0.0",
+  "description": "Virtual Vessel Fleet & GPS Scenario Simulator for Maritime Safety System",
+  "main": "dist/simulator.js",
+  "scripts": {
+    "dev": "ts-node src/simulator.ts",
+    "build": "tsc",
+    "start": "node dist/simulator.js",
+    "test": "ts-node tests/simulator.test.ts"
+  },
+  "dependencies": {
+    "mqtt": "^5.10.4"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.9",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.7.3"
+  }
+}
