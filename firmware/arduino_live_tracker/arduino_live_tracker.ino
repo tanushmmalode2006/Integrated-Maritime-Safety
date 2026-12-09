@@ -38,8 +38,8 @@
 // ==============================================================================
 // 1. USER CONFIGURATION (EDIT WIFI / SERVER / PHONE IF USING WI-FI OR SIM SMS)
 // ==============================================================================
-#define VESSEL_BOAT_ID          "BOAT_001"
-#define VESSEL_NAME             "Sagar Kanya"
+#define VESSEL_BOAT_ID          "LIVE_HW_01"
+#define VESSEL_NAME             "NIE Live Hardware"
 #define HARDWARE_DEVICE_ID      "ESP32-NEO6M-SIM800L-001"
 
 // Optional Wi-Fi Telemetry Link (Same Wi-Fi / Phone Hotspot as your Laptop)
@@ -508,7 +508,7 @@ bool sendSim800lGprsPost(const String& jsonBody) {
 // 7. JSON PAYLOAD BUILDER & MULTI-TRANSPORT TRANSMISSION
 // ==============================================================================
 String buildTelemetryJson(const char* commMode) {
-  char json[640];
+  char json[1024];
   snprintf(json, sizeof(json),
     "{\"boat_id\":\"%s\",\"vessel_name\":\"%s\",\"device_id\":\"%s\","
     "\"hardware_profile\":\"ESP32-38PIN + NEO-6M + SIM800L\","
@@ -554,7 +554,7 @@ void triggerHardwareSos(const char* source) {
   sosSmsSent = false;
   snprintf(activeSosId, sizeof(activeSosId), "HW_SOS_%s_%lu", VESSEL_BOAT_ID, (unsigned long)millis());
 
-  char sosJson[360];
+  char sosJson[512];
   snprintf(sosJson, sizeof(sosJson),
     "{\"boat_id\":\"%s\",\"event_id\":\"%s\",\"latitude\":%.6f,\"longitude\":%.6f,"
     "\"gps_valid\":%s,\"emergency_category\":\"VESSEL_DISTRESS\","

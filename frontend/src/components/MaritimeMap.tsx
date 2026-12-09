@@ -401,16 +401,20 @@ export const MaritimeMap: React.FC<MaritimeMapProps> = ({
       const pos = boat.latest_position;
       if (!pos || !pos.gps_valid) return;
 
+      const isHardwareLive = boat.boat_id === 'LIVE_HW_01' || boat.category === 'LIVE_ESP32_HARDWARE';
       const hasActiveSos = activeSosEvents.some(
         (e) => e.boat_id === boat.boat_id && (e.incident_status === 'ACTIVE' || e.incident_status === 'ACKNOWLEDGED')
       );
 
-      let pinColor = '#10B981'; // Green Safe
-      let pinText = 'SAFE';
-      if (hasActiveSos || pos.boundary_status === 'CRITICAL_RED') {
+      let pinColor = isHardwareLive ? '#0284C7' : '#10B981'; // Cyan-Blue for Live Hardware, Green for Safe Simulated
+      let pinText = isHardwareLive ? 'LIVE HARDWARE GPS' : 'SAFE';
+      if (hasActiveSos) {
+        pinColor = '#EF4444';
+        pinText = 'SOS DISTRESS';
+      } else if (!isHardwareLive && pos.boundary_status === 'CRITICAL_RED') {
         pinColor = '#EF4444'; // Red Alert
-        pinText = hasActiveSos ? 'SOS DISTRESS' : 'BORDER BREACH';
-      } else if (pos.boundary_status === 'APPROACHING_YELLOW') {
+        pinText = 'BORDER BREACH';
+      } else if (!isHardwareLive && pos.boundary_status === 'APPROACHING_YELLOW') {
         pinColor = '#F59E0B'; // Yellow Caution
         pinText = 'APPROACHING';
       } else if (pos.boundary_status === 'GPS_LOST') {
@@ -424,16 +428,20 @@ export const MaritimeMap: React.FC<MaritimeMapProps> = ({
       // Custom High-Visibility Vessel Icon with Course Heading Pointer
       const iconHtml = `
         <div class="relative flex items-center justify-center cursor-pointer ${
-          hasActiveSos ? 'animate-pulse' : ''
+          hasActiveSos || isHardwareLive ? 'animate-pulse' : ''
         }">
-          <div style="background-color: ${pinColor}; border: 2.5px solid #FFFFFF; box-shadow: 0 4px 12px rgba(0,0,0,0.35);" 
-               class="w-8 h-8 rounded-full flex items-center justify-center transform transition-transform hover:scale-125">
-            <svg style="transform: rotate(${heading}deg); transform-origin: center;" class="w-4 h-4 text-white" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M12 2L4.5 20.29l.71.71L12 18l6.79 3 .71-.71z"/>
-            </svg>
+          <div style="background-color: ${pinColor}; border: 2.5px solid #FFFFFF; box-shadow: 0 4px 14px rgba(0,0,0,0.45);" 
+               class="${isHardwareLive ? 'w-9 h-9 ring-4 ring-cyan-400/70' : 'w-8 h-8'} rounded-full flex items-center justify-center transform transition-transform hover:scale-125">
+            ${
+              isHardwareLive
+                ? `<svg class="w-4 h-4 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="3"/><path d="M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4M19.1 4.9a10 10 0 0 1 0 14.2M4.9 19.1a10 10 0 0 1 0-14.2"/></svg>`
+                : `<svg style="transform: rotate(${heading}deg); transform-origin: center;" class="w-4 h-4 text-white" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2L4.5 20.29l.71.71L12 18l6.79 3 .71-.71z"/></svg>`
+            }
           </div>
-          <div class="absolute -bottom-5 bg-white text-[10px] font-mono font-bold text-slate-800 px-1.5 py-0.2 rounded border border-slate-300 whitespace-nowrap shadow-md">
-            ${boat.boat_id}
+          <div class="absolute -bottom-5 ${
+            isHardwareLive ? 'bg-cyan-700 text-white border-cyan-300' : 'bg-white text-slate-800 border-slate-300'
+          } text-[10px] font-mono font-bold px-1.5 py-0.2 rounded border whitespace-nowrap shadow-md">
+            ${isHardwareLive ? '📡 LIVE_HW_01' : boat.boat_id}
           </div>
         </div>
       `;
@@ -592,6 +600,31 @@ export const MaritimeMap: React.FC<MaritimeMapProps> = ({
             <span>🐟 PFZ Fronts</span>
           </label>
         </div>
+
+        {/* Quick Map Focus Shortcuts */}
+        <div className="flex gap-1.5 pt-1.5 border-t border-slate-200">
+          <button
+            onClick={() => mapInstanceRef.current?.flyTo([13.05, 74.55], 9, { duration: 0.9 })}
+            className="flex-1 py-1 px-2 bg-slate-100 hover:bg-blue-50 text-blue-950 border border-slate-300 rounded text-[10px] font-bold transition-colors"
+          >
+            🌊 Sea Fleet
+          </button>
+          <button
+            onClick={() => {
+              const hw = boats.find((b) => b.boat_id === 'LIVE_HW_01' || b.category === 'LIVE_ESP32_HARDWARE');
+              const p = hw?.latest_position;
+              if (p && p.gps_valid && (p.latitude !== 0 || p.longitude !== 0)) {
+                mapInstanceRef.current?.flyTo([p.latitude, p.longitude], 15, { duration: 1.0 });
+                onSelectBoat(hw!);
+              } else {
+                alert('Waiting for live GPS fix from LIVE_HW_01 ESP32 hardware.');
+              }
+            }}
+            className="flex-1 py-1 px-2 bg-cyan-600 hover:bg-cyan-700 text-white rounded text-[10px] font-bold transition-colors shadow-sm"
+          >
+            📡 Live Hardware
+          </button>
+        </div>
       </div>
 
       {/* Bottom-Left Tactical Legend */}
@@ -599,6 +632,10 @@ export const MaritimeMap: React.FC<MaritimeMapProps> = ({
         <div className="font-bold text-slate-900 text-[11px] uppercase tracking-wider border-b border-slate-200 pb-1 flex items-center justify-between">
           <span>Coast Guard Tactical Legend</span>
           <span className="text-[10px] text-blue-800 font-bold">Karnataka Sector</span>
+        </div>
+        <div className="flex items-center space-x-2">
+          <span className="w-3 h-3 rounded-full bg-cyan-600 ring-2 ring-cyan-300 flex-shrink-0" />
+          <span className="text-cyan-900 font-bold">ESP32 Live Hardware GPS (Real)</span>
         </div>
         <div className="flex items-center space-x-2">
           <span className="w-3 h-3 rounded-full bg-blue-900 border border-amber-400 flex-shrink-0" />

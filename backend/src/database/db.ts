@@ -696,6 +696,22 @@ class DatabaseService {
         created_at: new Date(Date.now() - 86400000 * 10).toISOString(),
         updated_at: new Date().toISOString(),
       },
+      {
+        id: 'boat-hw-001',
+        boat_id: 'LIVE_HW_01',
+        name: 'NIE Live Hardware',
+        registration_number: 'IND-KA-HW-ESP32',
+        category: 'LIVE_ESP32_HARDWARE',
+        owner_name: 'NIE Mysuru ECE Prototype',
+        owner_phone: '+91-9845012345',
+        length_meters: 10.5,
+        crew_capacity: 5,
+        base_port: 'Live Hardware GPS Node',
+        device_id: 'ESP32-SH1106-NEO6M-SIM800L',
+        is_active: true,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      },
     ];
     boatsList.forEach((b) => this.memoryBoats.set(b.boat_id, b));
 

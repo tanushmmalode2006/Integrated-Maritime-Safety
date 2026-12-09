@@ -6,8 +6,8 @@
 // ==============================================================================
 // DEVICE & VESSEL IDENTITY
 // ==============================================================================
-#define VESSEL_BOAT_ID          "BOAT_001"
-#define VESSEL_NAME             "Sagar Kanya"
+#define VESSEL_BOAT_ID          "LIVE_HW_01"
+#define VESSEL_NAME             "NIE Live Hardware"
 #define HARDWARE_SERIAL_NO      "ESP32-NEO6M-SIM800L-001"
 #define FIRMWARE_VERSION        "1.1.0-HW"
 

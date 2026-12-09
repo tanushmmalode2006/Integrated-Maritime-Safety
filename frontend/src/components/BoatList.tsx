@@ -162,7 +162,16 @@ export const BoatList: React.FC<BoatListProps> = ({
                       isSelected ? 'bg-blue-50/70 border-l-4 border-blue-900' : ''
                     }`}
                   >
-                    <td className="px-4 py-3 font-bold text-blue-900">{boat.boat_id}</td>
+                    <td className="px-4 py-3 font-bold text-blue-900">
+                      <div className="flex items-center gap-1.5">
+                        <span>{boat.boat_id}</span>
+                        {(boat.boat_id === 'LIVE_HW_01' || boat.category === 'LIVE_ESP32_HARDWARE') && (
+                          <span className="px-1.5 py-0.2 rounded bg-cyan-100 text-cyan-800 border border-cyan-300 text-[9px] font-extrabold">
+                            📡 LIVE HW
+                          </span>
+                        )}
+                      </div>
+                    </td>
                     <td className="px-4 py-3 font-sans font-semibold text-slate-900">
                       {boat.name}
                       <div className="text-[10px] text-slate-400 font-mono">{boat.registration_number}</div>

@@ -222,9 +222,14 @@ export const App: React.FC = () => {
 
     const unsubscribe = wsClient.subscribe((type, data) => {
       if (type === 'POSITION_UPDATE') {
-        setBoats((prev) =>
-          prev.map((b) => (b.boat_id === data.boat_id ? { ...b, latest_position: data } : b))
-        );
+        setBoats((prev) => {
+          const exists = prev.some((b) => b.boat_id === data.boat_id);
+          if (!exists) {
+            fetchData();
+            return prev;
+          }
+          return prev.map((b) => (b.boat_id === data.boat_id ? { ...b, latest_position: data } : b));
+        });
         // Live check if position update crossed into CRITICAL_RED
         if (
           data.boundary_status === 'CRITICAL_RED' &&
@@ -508,8 +513,8 @@ export const App: React.FC = () => {
           <SimulatorControls boats={boats} onRefresh={fetchData} />
         )}
 
-        {/* Tab: Live Physical ESP32 Hardware Link */}
-        {activeTab === 'hardware' && (
+        {/* Tab: Live Physical ESP32 Hardware Link (kept mounted so USB Serial stays active across tabs!) */}
+        <div className={activeTab === 'hardware' ? 'block' : 'hidden'}>
           <HardwareLinkView
             hardwareNodes={hardwareNodes}
             onRefresh={fetchData}
@@ -519,7 +524,7 @@ export const App: React.FC = () => {
               setActiveTab('map');
             }}
           />
-        )}
+        </div>
 
         {/* Tab 7: Official Government Command Audit Logs */}
         {activeTab === 'audit' && <AuditLogView logs={auditLogs} />}

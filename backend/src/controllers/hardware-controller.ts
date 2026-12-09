@@ -66,8 +66,8 @@ export const hardwareController = {
   ingestTelemetry: async (req: Request, res: Response) => {
     try {
       const body = req.body || {};
-      const boatId: string = (body.boat_id || 'BOAT_001').toString().trim();
-      const deviceId: string = (body.device_id || 'ESP32-NEO6M-SIM800L-001').toString().trim();
+      const boatId: string = (body.boat_id || 'LIVE_HW_01').toString().trim();
+      const deviceId: string = (body.device_id || 'ESP32-SH1106-NEO6M-SIM800L').toString().trim();
 
       const lat = Number(body.latitude ?? 0);
       const lon = Number(body.longitude ?? 0);
@@ -187,7 +187,7 @@ export const hardwareController = {
   ingestSos: async (req: Request, res: Response) => {
     try {
       const body = req.body || {};
-      const boatId: string = (body.boat_id || 'BOAT_001').toString().trim();
+      const boatId: string = (body.boat_id || 'LIVE_HW_01').toString().trim();
       const lat = Number(body.latitude ?? 0);
       const lon = Number(body.longitude ?? 0);
       const gpsValid = Boolean(body.gps_valid) && !isNaN(lat) && !isNaN(lon) && (lat !== 0 || lon !== 0);

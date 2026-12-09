@@ -37,6 +37,7 @@ export const HardwareLinkView: React.FC<HardwareLinkViewProps> = ({
   const readerRef = useRef<ReadableStreamDefaultReader<string> | null>(null);
   const writerRef = useRef<WritableStreamDefaultWriter<string> | null>(null);
   const keepReadingRef = useRef<boolean>(false);
+  const pendingLatRef = useRef<number | null>(null);
 
   const appendLog = (line: string) => {
     const time = new Date().toLocaleTimeString('en-IN', { hour12: false });
@@ -60,7 +61,7 @@ export const HardwareLinkView: React.FC<HardwareLinkViewProps> = ({
           `TELEMETRY -> ${payload.boat_id} | GPS: ${
             payload.gps_valid
               ? `${Number(payload.latitude).toFixed(5)}°N, ${Number(payload.longitude).toFixed(5)}°E (${payload.satellites} sats)`
-              : `SEARCHING (${payload.satellites ?? 0} sats)`
+              : `SEARCHING (${payload.satellites ?? 0} sats, ${payload.gps_chars ?? '?'} NMEA bytes)`
           } | SIM800L CSQ: ${payload.sim800l_csq ?? 99}`
         );
         onRefresh();
@@ -76,6 +77,49 @@ export const HardwareLinkView: React.FC<HardwareLinkViewProps> = ({
         onRefresh();
       } catch (e: any) {
         appendLog(`SOS Parse Error: ${e.message}`);
+      }
+    } else if (trimmed.startsWith('Latitude:')) {
+      const latVal = parseFloat(trimmed.slice('Latitude:'.length).trim());
+      if (!isNaN(latVal)) pendingLatRef.current = latVal;
+      appendLog(trimmed);
+    } else if (trimmed.startsWith('Longitude:') && pendingLatRef.current !== null) {
+      const lonVal = parseFloat(trimmed.slice('Longitude:'.length).trim());
+      const latVal = pendingLatRef.current;
+      pendingLatRef.current = null;
+      if (!isNaN(lonVal)) {
+        try {
+          await api.ingestHardwareTelemetry({
+            boat_id: 'LIVE_HW_01',
+            vessel_name: 'NIE Live Hardware',
+            device_id: 'ESP32-SH1106-GPS',
+            comm_mode: 'USB_SERIAL_BRIDGE',
+            latitude: latVal,
+            longitude: lonVal,
+            gps_valid: true,
+          });
+          setPacketsForwarded((n) => n + 1);
+          appendLog(`TELEMETRY (Plain Serial) -> LIVE_HW_01 | ${latVal.toFixed(6)}°N, ${lonVal.toFixed(6)}°E`);
+          onRefresh();
+        } catch (e: any) {
+          appendLog(`Ingest Error: ${e.message}`);
+        }
+      }
+    } else if (trimmed.includes('Waiting for GPS fix')) {
+      try {
+        await api.ingestHardwareTelemetry({
+          boat_id: 'LIVE_HW_01',
+          vessel_name: 'NIE Live Hardware',
+          device_id: 'ESP32-SH1106-GPS',
+          comm_mode: 'USB_SERIAL_BRIDGE',
+          latitude: 0,
+          longitude: 0,
+          gps_valid: false,
+        });
+        setPacketsForwarded((n) => n + 1);
+        appendLog('ESP32 HEARTBEAT -> Connected on USB, NEO-6M searching for satellites...');
+        onRefresh();
+      } catch (e: any) {
+        appendLog(`Ingest Error: ${e.message}`);
       }
     } else {
       appendLog(trimmed);
@@ -117,14 +161,19 @@ export const HardwareLinkView: React.FC<HardwareLinkViewProps> = ({
           const lines = buffer.split('\n');
           buffer = lines.pop() || '';
           for (const line of lines) {
-            await handleSerialLine(line);
+            // Do not block serial stream on HTTP roundtrip
+            handleSerialLine(line).catch(() => {});
           }
         }
       }
     } catch (err: any) {
       if (err.name !== 'NotFoundError') {
-        setSerialError(err.message || 'Failed to open COM port. Close Arduino Serial Monitor if it is open.');
-        appendLog(`USB Error: ${err.message}`);
+        const rawMsg = err.message || 'Failed to open COM port.';
+        const friendly = rawMsg.includes('Failed to open serial port')
+          ? 'COM port is locked by another app (most likely Arduino IDE Serial Monitor). Click the × close button on the Serial Monitor tab in Arduino IDE, then click Connect ESP32 via USB again.'
+          : rawMsg;
+        setSerialError(friendly);
+        appendLog(`USB Error: ${friendly}`);
       }
       setSerialConnected(false);
     }
@@ -420,7 +469,7 @@ export const HardwareLinkView: React.FC<HardwareLinkViewProps> = ({
           <div className="space-y-2 text-xs font-mono">
             <div className="flex justify-between">
               <span className="text-slate-500">Mapped Vessel ID:</span>
-              <strong className="text-blue-900">{activeNode ? activeNode.boat_id : 'BOAT_001 (Sagar Kanya)'}</strong>
+              <strong className="text-blue-900">{activeNode ? activeNode.boat_id : 'LIVE_HW_01 (NIE Hardware)'}</strong>
             </div>
             <div className="flex justify-between">
               <span className="text-slate-500">ESP32 Local Geofence:</span>
