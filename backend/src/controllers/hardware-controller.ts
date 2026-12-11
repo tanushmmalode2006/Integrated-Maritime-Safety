@@ -44,6 +44,15 @@ export interface HardwareNodeStatus {
     distance_to_boundary_m: number;
     zone_name: string;
   };
+  sensors: {
+    temperature_c: number | null;
+    humidity_pct: number | null;
+    dht11_ok: boolean;
+    ultrasonic_cm: number | null;
+    obstacle_alert: boolean;
+    buzzer_active: boolean;
+    sos_switch_on: boolean;
+  };
   battery_percentage: number | null;
   sos_active: boolean;
   packet_count: number;
@@ -151,6 +160,24 @@ export const hardwareController = {
           server_state: savedPos.boundary_status,
           distance_to_boundary_m: savedPos.distance_to_boundary_m ?? -1,
           zone_name: savedPos.current_zone_name || 'UNKNOWN',
+        },
+        sensors: {
+          temperature_c:
+            body.temperature_c !== undefined && body.temperature_c !== null && !isNaN(Number(body.temperature_c))
+              ? Number(body.temperature_c)
+              : null,
+          humidity_pct:
+            body.humidity_pct !== undefined && body.humidity_pct !== null && !isNaN(Number(body.humidity_pct))
+              ? Number(body.humidity_pct)
+              : null,
+          dht11_ok: Boolean(body.dht11_ok),
+          ultrasonic_cm:
+            body.ultrasonic_cm !== undefined && body.ultrasonic_cm !== null && !isNaN(Number(body.ultrasonic_cm))
+              ? Number(body.ultrasonic_cm)
+              : null,
+          obstacle_alert: Boolean(body.obstacle_alert),
+          buzzer_active: Boolean(body.buzzer_active),
+          sos_switch_on: Boolean(body.sos_switch_on),
         },
         battery_percentage: posRecord.battery_pct ?? null,
         sos_active: Boolean(body.sos_active),

@@ -44,6 +44,15 @@ export interface HardwareNodeStatus {
     distance_to_boundary_m: number;
     zone_name: string;
   };
+  sensors?: {
+    temperature_c: number | null;
+    humidity_pct: number | null;
+    dht11_ok: boolean;
+    ultrasonic_cm: number | null;
+    obstacle_alert: boolean;
+    buzzer_active: boolean;
+    sos_switch_on: boolean;
+  };
   battery_percentage: number | null;
   sos_active: boolean;
   packet_count: number;

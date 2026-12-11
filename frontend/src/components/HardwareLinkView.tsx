@@ -13,6 +13,10 @@ import {
   RefreshCw,
   Zap,
   Unplug,
+  Thermometer,
+  Waves,
+  Volume2,
+  ToggleRight,
 } from 'lucide-react';
 import { HardwareNodeStatus } from '../types';
 import { api } from '../services/api';
@@ -62,7 +66,9 @@ export const HardwareLinkView: React.FC<HardwareLinkViewProps> = ({
             payload.gps_valid
               ? `${Number(payload.latitude).toFixed(5)}°N, ${Number(payload.longitude).toFixed(5)}°E (${payload.satellites} sats)`
               : `SEARCHING (${payload.satellites ?? 0} sats, ${payload.gps_chars ?? '?'} NMEA bytes)`
-          } | SIM800L CSQ: ${payload.sim800l_csq ?? 99}`
+          } | DHT11: ${payload.dht11_ok ? `${payload.temperature_c}°C ${payload.humidity_pct}%` : '--'} | US: ${
+            payload.ultrasonic_cm > 0 ? `${payload.ultrasonic_cm}cm` : '--'
+          } | CSQ: ${payload.sim800l_csq ?? 99}`
         );
         onRefresh();
       } catch (e: any) {
@@ -305,6 +311,18 @@ export const HardwareLinkView: React.FC<HardwareLinkViewProps> = ({
               QUERY SIM800L
             </button>
             <button
+              onClick={() => sendSerialCommand('SMS_TEST')}
+              className="px-2.5 py-1 bg-amber-600 hover:bg-amber-500 rounded text-[11px] font-mono font-bold"
+            >
+              TEST SMS
+            </button>
+            <button
+              onClick={() => sendSerialCommand('BUZZER_OFF')}
+              className="px-2.5 py-1 bg-slate-700 hover:bg-slate-600 rounded text-[11px] font-mono font-bold"
+            >
+              MUTE BUZZER
+            </button>
+            <button
               onClick={() => sendSerialCommand('SOS')}
               className="px-2.5 py-1 bg-rose-600 hover:bg-rose-500 rounded text-[11px] font-mono font-bold"
             >
@@ -496,8 +514,137 @@ export const HardwareLinkView: React.FC<HardwareLinkViewProps> = ({
           <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-900 flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-emerald-700 flex-shrink-0" />
             <span>
-              Press <strong>BOOT (G0)</strong> button on your ESP32 anytime to fire a real physical SOS alert!
+              Flip <strong>KCD1-104 Switch (G33)</strong> or press <strong>BOOT (G0)</strong> to fire a live SOS alert!
             </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Live Onboard Marine Sensors & Actuators (DHT11 + HC-SR04 + Buzzer + KCD1-104) */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        {/* Card 4: DHT11 Cabin / Ambient Marine Sensor */}
+        <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-3">
+          <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+            <div className="flex items-center gap-2">
+              <Thermometer className="w-5 h-5 text-amber-600" />
+              <div>
+                <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-900">
+                  DHT11 Marine Climate
+                </h3>
+                <span className="text-[10px] font-mono text-slate-500">GPIO 4 (Single-Wire) • 3U3</span>
+              </div>
+            </div>
+            <span
+              className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
+                activeNode?.sensors?.dht11_ok
+                  ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                  : 'bg-slate-100 text-slate-600 border border-slate-300'
+              }`}
+            >
+              {activeNode?.sensors?.dht11_ok ? 'SENSOR OK' : 'WAITING DATA'}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-3 text-center pt-1">
+            <div className="p-3 rounded-lg bg-amber-50/70 border border-amber-200">
+              <div className="text-[10px] font-mono text-amber-800 uppercase">Temperature</div>
+              <div className="text-xl font-black text-slate-900 mt-0.5">
+                {activeNode?.sensors?.dht11_ok && activeNode.sensors.temperature_c !== null
+                  ? `${activeNode.sensors.temperature_c.toFixed(1)} °C`
+                  : '-- °C'}
+              </div>
+            </div>
+            <div className="p-3 rounded-lg bg-sky-50/70 border border-sky-200">
+              <div className="text-[10px] font-mono text-sky-800 uppercase">Humidity</div>
+              <div className="text-xl font-black text-slate-900 mt-0.5">
+                {activeNode?.sensors?.dht11_ok && activeNode.sensors.humidity_pct !== null
+                  ? `${activeNode.sensors.humidity_pct.toFixed(0)} %`
+                  : '-- %'}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Card 5: HC-SR04 Ultrasonic Proximity / Hull / Bilge Sensor */}
+        <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-3">
+          <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+            <div className="flex items-center gap-2">
+              <Waves className="w-5 h-5 text-cyan-700" />
+              <div>
+                <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-900">
+                  HC-SR04 Ultrasonic Sensor
+                </h3>
+                <span className="text-[10px] font-mono text-slate-500">TRIG: G5 / ECHO: G18 • U5 (5V)</span>
+              </div>
+            </div>
+            <span
+              className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
+                activeNode?.sensors?.obstacle_alert
+                  ? 'bg-rose-100 text-rose-800 border border-rose-300 animate-pulse'
+                  : activeNode?.sensors?.ultrasonic_cm && activeNode.sensors.ultrasonic_cm > 0
+                  ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                  : 'bg-slate-100 text-slate-600 border border-slate-300'
+              }`}
+            >
+              {activeNode?.sensors?.obstacle_alert
+                ? 'OBSTACLE <50CM!'
+                : activeNode?.sensors?.ultrasonic_cm && activeNode.sensors.ultrasonic_cm > 0
+                ? 'CLEAR RANGE'
+                : 'WAITING DATA'}
+            </span>
+          </div>
+          <div className="flex items-center justify-between p-3 rounded-lg bg-slate-50 border border-slate-200">
+            <div>
+              <div className="text-[10px] font-mono text-slate-500 uppercase">Measured Clearance</div>
+              <div className="text-2xl font-black text-blue-950">
+                {activeNode?.sensors?.ultrasonic_cm && activeNode.sensors.ultrasonic_cm > 0
+                  ? `${activeNode.sensors.ultrasonic_cm.toFixed(1)} cm`
+                  : '-- cm'}
+              </div>
+            </div>
+            <div className="text-right text-[10px] font-mono text-slate-500">
+              <div>Alert Threshold: &lt; 50 cm</div>
+              <div>Triggers local Buzzer + OLED</div>
+            </div>
+          </div>
+        </div>
+
+        {/* Card 6: Local Piezo Buzzer & KCD1-104 Hardware SOS Switch */}
+        <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-3">
+          <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+            <div className="flex items-center gap-2">
+              <Volume2 className="w-5 h-5 text-rose-700" />
+              <div>
+                <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-900">
+                  Buzzer &amp; KCD1-104 Switch
+                </h3>
+                <span className="text-[10px] font-mono text-slate-500">Buzzer: G13 • Switch: G33</span>
+              </div>
+            </div>
+            <span
+              className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
+                activeNode?.sensors?.sos_switch_on
+                  ? 'bg-rose-600 text-white animate-pulse'
+                  : 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+              }`}
+            >
+              {activeNode?.sensors?.sos_switch_on ? 'SOS SWITCH ON' : 'SWITCH NORMAL'}
+            </span>
+          </div>
+          <div className="space-y-2 text-xs font-mono">
+            <div className="flex justify-between p-2 rounded bg-slate-50 border border-slate-200">
+              <span className="text-slate-600 flex items-center gap-1.5">
+                <ToggleRight className="w-3.5 h-3.5 text-blue-800" /> KCD1-104 SOS Switch:
+              </span>
+              <strong className={activeNode?.sensors?.sos_switch_on ? 'text-rose-700' : 'text-emerald-700'}>
+                {activeNode?.sensors?.sos_switch_on ? 'ENGAGED (SOS)' : 'STANDBY (OFF)'}
+              </strong>
+            </div>
+            <div className="flex justify-between p-2 rounded bg-slate-50 border border-slate-200">
+              <span className="text-slate-600">Onboard Piezo Buzzer:</span>
+              <strong className={activeNode?.sensors?.buzzer_active ? 'text-rose-700 animate-pulse' : 'text-slate-700'}>
+                {activeNode?.sensors?.buzzer_active ? 'ALARM SOUNDING' : 'SILENT'}
+              </strong>
+            </div>
           </div>
         </div>
       </div>
@@ -508,7 +655,7 @@ export const HardwareLinkView: React.FC<HardwareLinkViewProps> = ({
         <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-5 shadow-sm space-y-3">
           <h3 className="text-xs font-extrabold uppercase tracking-wider text-blue-950 border-b border-slate-200 pb-2 flex items-center gap-2">
             <Zap className="w-4 h-4 text-amber-600" />
-            <span>Exact Pin Wiring (38-Pin ESP32 + NEO-6M + SIM800L)</span>
+            <span>Complete Pin Wiring (All 7 Modules on 38-Pin ESP32)</span>
           </h3>
 
           <div className="overflow-x-auto text-xs">
@@ -522,44 +669,39 @@ export const HardwareLinkView: React.FC<HardwareLinkViewProps> = ({
               </thead>
               <tbody className="text-[11px]">
                 <tr>
-                  <td className="p-2 border border-slate-200 font-bold text-blue-900">NEO-6M VCC</td>
-                  <td className="p-2 border border-slate-200 font-bold">U5 (5V)</td>
-                  <td className="p-2 border border-slate-200 text-slate-600">Or 3U3 (3.3V)</td>
+                  <td className="p-2 border border-slate-200 font-bold text-blue-900">NEO-6M GPS (VCC/GND/TX/RX)</td>
+                  <td className="p-2 border border-slate-200 font-bold text-emerald-700">U5 / GND / G16 / G17</td>
+                  <td className="p-2 border border-slate-200 text-slate-600">TX→G16, RX→G17</td>
                 </tr>
                 <tr>
-                  <td className="p-2 border border-slate-200 font-bold text-blue-900">NEO-6M GND</td>
-                  <td className="p-2 border border-slate-200 font-bold">GND</td>
-                  <td className="p-2 border border-slate-200 text-slate-600">Common ground</td>
-                </tr>
-                <tr>
-                  <td className="p-2 border border-slate-200 font-bold text-blue-900">NEO-6M TX</td>
-                  <td className="p-2 border border-slate-200 font-bold text-emerald-700">G16 (RX2)</td>
-                  <td className="p-2 border border-slate-200 text-slate-600">9600 baud NMEA</td>
-                </tr>
-                <tr>
-                  <td className="p-2 border border-slate-200 font-bold text-blue-900">NEO-6M RX</td>
-                  <td className="p-2 border border-slate-200 font-bold text-emerald-700">G17 (TX2)</td>
-                  <td className="p-2 border border-slate-200 text-slate-600">Crossed TX↔RX</td>
+                  <td className="p-2 border border-slate-200 font-bold text-indigo-900">SH1106 OLED (VCC/GND/SDA/SCL)</td>
+                  <td className="p-2 border border-slate-200 font-bold text-emerald-700">3U3 / GND / G21 / G22</td>
+                  <td className="p-2 border border-slate-200 text-slate-600">I2C 0x3C</td>
                 </tr>
                 <tr className="bg-amber-50/40">
-                  <td className="p-2 border border-slate-200 font-bold text-rose-800">SIM800L VCC</td>
-                  <td className="p-2 border border-slate-200 font-bold text-rose-700">3.7V–4.2V Ext</td>
-                  <td className="p-2 border border-slate-200 text-rose-700">2A Li-Po / Buck!</td>
+                  <td className="p-2 border border-slate-200 font-bold text-rose-800">SIM800L (VCC/GND/TXD/RXD)</td>
+                  <td className="p-2 border border-slate-200 font-bold text-rose-700">3.7-4.2V Ext / GND / G26 / G27</td>
+                  <td className="p-2 border border-slate-200 text-rose-700">Ext 2A supply!</td>
                 </tr>
                 <tr>
-                  <td className="p-2 border border-slate-200 font-bold text-rose-800">SIM800L GND</td>
-                  <td className="p-2 border border-slate-200 font-bold">GND</td>
-                  <td className="p-2 border border-slate-200 text-slate-600">Tie to ESP32 GND</td>
+                  <td className="p-2 border border-slate-200 font-bold text-cyan-900">HC-SR04 (VCC/GND/TRIG/ECHO)</td>
+                  <td className="p-2 border border-slate-200 font-bold text-emerald-700">U5 / GND / G5 / G18</td>
+                  <td className="p-2 border border-slate-200 text-amber-800">1k/2k divider on ECHO</td>
                 </tr>
                 <tr>
-                  <td className="p-2 border border-slate-200 font-bold text-rose-800">SIM800L TXD</td>
-                  <td className="p-2 border border-slate-200 font-bold text-emerald-700">G26 (RX1)</td>
-                  <td className="p-2 border border-slate-200 text-slate-600">9600 baud AT</td>
+                  <td className="p-2 border border-slate-200 font-bold text-amber-900">DHT11 (VCC/GND/DATA)</td>
+                  <td className="p-2 border border-slate-200 font-bold text-emerald-700">3U3 / GND / G4</td>
+                  <td className="p-2 border border-slate-200 text-slate-600">Built-in driver</td>
                 </tr>
                 <tr>
-                  <td className="p-2 border border-slate-200 font-bold text-rose-800">SIM800L RXD</td>
-                  <td className="p-2 border border-slate-200 font-bold text-emerald-700">G27 (TX1)</td>
-                  <td className="p-2 border border-slate-200 text-slate-600">1k/2.2k divider ideal</td>
+                  <td className="p-2 border border-slate-200 font-bold text-purple-900">Buzzer (+ / -)</td>
+                  <td className="p-2 border border-slate-200 font-bold text-emerald-700">G13 / GND</td>
+                  <td className="p-2 border border-slate-200 text-slate-600">Offline safety alarm</td>
+                </tr>
+                <tr>
+                  <td className="p-2 border border-slate-200 font-bold text-rose-900">KCD1-104 Switch (Pin 1 / Pin 2)</td>
+                  <td className="p-2 border border-slate-200 font-bold text-emerald-700">G33 / GND</td>
+                  <td className="p-2 border border-slate-200 text-slate-600">SOS Toggle ON/OFF</td>
                 </tr>
               </tbody>
             </table>
