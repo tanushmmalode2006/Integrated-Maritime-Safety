@@ -207,6 +207,16 @@ export const api = {
     return res.json();
   },
 
+  async sendHardwareCommand(boatId: string, command: string): Promise<any> {
+    const res = await fetch(`${API_BASE}/hardware/command`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ boat_id: boatId, command }),
+    });
+    if (!res.ok) throw new Error('Failed to send command to hardware');
+    return res.json();
+  },
+
   // Multilingual Layman PFZ Guidance & Import
   async getBoatPfzGuidance(boatId: string): Promise<BoatPfzGuidance> {
     const res = await fetch(`${API_BASE}/pfz/boat-guidance/${encodeURIComponent(boatId)}`);

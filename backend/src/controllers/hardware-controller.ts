@@ -71,6 +71,7 @@ interface PendingPfzPush {
 }
 
 const pendingPfzDeliveries = new Map<string, PendingPfzPush>();
+const pendingHardwareCommands = new Map<string, string[]>();
 
 export function queueBoatPfzDelivery(boatId: string, opts: Omit<PendingPfzPush, 'requestedAt'>): void {
   pendingPfzDeliveries.set(boatId, {
@@ -268,6 +269,12 @@ export const hardwareController = {
         // Keep telemetry response resilient
       }
 
+      const nextCmdQueue = pendingHardwareCommands.get(boatId);
+      const nextCmd = nextCmdQueue && nextCmdQueue.length > 0 ? nextCmdQueue.shift()! : '';
+      if (nextCmdQueue && nextCmdQueue.length === 0) {
+        pendingHardwareCommands.delete(boatId);
+      }
+
       res.status(200).json({
         status: 'OK',
         boat_id: boatId,
@@ -276,6 +283,7 @@ export const hardwareController = {
         zone_name: savedPos.current_zone_name,
         pfz_short: pfzShort,
         pfz_target: pfzTarget,
+        hw_cmd: nextCmd,
         packet_count: snapshot.packet_count,
         server_time: nowIso,
       });
@@ -339,6 +347,46 @@ export const hardwareController = {
       });
     } catch (err: any) {
       console.error(' [HARDWARE] SOS ingestion error:', err);
+      res.status(500).json({ error: err.message });
+    }
+  },
+
+  /**
+   * POST /api/hardware/command
+   * Queues a two-way control command for delivery to the ESP32 on its next Wi-Fi heartbeat
+   */
+  sendCommand: async (req: Request, res: Response) => {
+    try {
+      const boatId = (req.body?.boat_id || 'LIVE_HW_01').toString().trim();
+      const command = (req.body?.command || '').toString().trim().toUpperCase();
+      const allowed = [
+        'PING',
+        'SOS',
+        'CLEAR_SOS',
+        'BUZZER_OFF',
+        'BUZZER_ON',
+        'BUZZER_INV',
+        'BUZZER_HIGH',
+        'BUZZER_LOW',
+        'OBSTACLE_OFF',
+        'OBSTACLE_ON',
+        'PFZ',
+        'SIM_TEST',
+      ];
+      if (!command || !allowed.includes(command)) {
+        return res.status(400).json({ error: `Unsupported command '${command}'` });
+      }
+      const list = pendingHardwareCommands.get(boatId) || [];
+      list.push(command);
+      pendingHardwareCommands.set(boatId, list.slice(-5));
+
+      res.json({
+        queued: true,
+        boat_id: boatId,
+        command,
+        queue_length: pendingHardwareCommands.get(boatId)?.length || 0,
+      });
+    } catch (err: any) {
       res.status(500).json({ error: err.message });
     }
   },

@@ -36,6 +36,7 @@ export const HardwareLinkView: React.FC<HardwareLinkViewProps> = ({
   const [serialLogs, setSerialLogs] = useState<string[]>([]);
   const [serialError, setSerialError] = useState<string>('');
   const [packetsForwarded, setPacketsForwarded] = useState<number>(0);
+  const [remoteCmdNote, setRemoteCmdNote] = useState<string>('');
 
   const portRef = useRef<any>(null);
   const readerRef = useRef<ReadableStreamDefaultReader<string> | null>(null);
@@ -215,12 +216,27 @@ export const HardwareLinkView: React.FC<HardwareLinkViewProps> = ({
   };
 
   const sendSerialCommand = async (cmd: string) => {
-    if (!writerRef.current) return;
+    const targetBoatId = hardwareNodes[0]?.boat_id || 'LIVE_HW_01';
+    let dispatchedVia = '';
+    if (writerRef.current) {
+      try {
+        await writerRef.current.write(`${cmd}\n`);
+        appendLog(`USB CMD -> ${cmd}`);
+        dispatchedVia = 'USB Serial';
+      } catch (err: any) {
+        appendLog(`USB CMD Error: ${err.message}`);
+      }
+    }
     try {
-      await writerRef.current.write(`${cmd}\n`);
-      appendLog(`CMD SENT -> ${cmd}`);
-    } catch (err: any) {
-      appendLog(`CMD Error: ${err.message}`);
+      await api.sendHardwareCommand(targetBoatId, cmd);
+      appendLog(`WIFI CMD QUEUED (${targetBoatId}) -> ${cmd}`);
+      dispatchedVia = dispatchedVia ? `${dispatchedVia} + Wi-Fi Queue` : 'Wi-Fi Queue (applies within ~3s)';
+      setRemoteCmdNote(`Sent "${cmd}" to ${targetBoatId} via ${dispatchedVia}`);
+      setTimeout(() => setRemoteCmdNote(''), 5000);
+    } catch {
+      if (!dispatchedVia) {
+        setRemoteCmdNote(`Connect ESP32 via USB or Wi-Fi to run "${cmd}"`);
+      }
     }
   };
 
@@ -294,60 +310,95 @@ export const HardwareLinkView: React.FC<HardwareLinkViewProps> = ({
         </div>
       )}
 
-      {/* USB Interactive Hardware Controls (When connected via Web Serial) */}
-      {serialConnected && (
-        <div className="bg-blue-950 text-white rounded-xl p-4 flex flex-wrap items-center justify-between gap-3 shadow">
-          <div className="flex items-center gap-2.5 text-xs">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
-            <span className="font-bold">USB SERIAL LINK ACTIVE (115200 bps)</span>
-            <span className="text-blue-300 font-mono">Packets forwarded to live map: {packetsForwarded}</span>
+      {/* Always-Available Two-Way Hardware Control Bar (Works via Wi-Fi Queue & USB Serial!) */}
+      <div className="bg-blue-950 text-white rounded-xl p-4 space-y-3 shadow">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2.5">
+            <span
+              className={`w-2.5 h-2.5 rounded-full ${
+                serialConnected || activeNode ? 'bg-emerald-400 animate-pulse' : 'bg-slate-500'
+              }`}
+            />
+            <span className="font-bold">
+              {serialConnected
+                ? 'TWO-WAY LINK: USB SERIAL (115200 bps) + WI-FI QUEUE'
+                : activeNode
+                ? `TWO-WAY WI-FI LINK ACTIVE (${activeNode.boat_id})`
+                : 'HARDWARE REMOTE COMMANDS (USB / WI-FI QUEUE)'}
+            </span>
+            {serialConnected && (
+              <span className="text-blue-300 font-mono">USB pkts: {packetsForwarded}</span>
+            )}
           </div>
-          <div className="flex flex-wrap gap-2">
-            <button
-              onClick={() => sendSerialCommand('PING')}
-              className="px-2.5 py-1 bg-white/10 hover:bg-white/20 rounded text-[11px] font-mono font-bold"
-            >
-              PING ESP32
-            </button>
-            <button
-              onClick={() => sendSerialCommand('SIM_TEST')}
-              className="px-2.5 py-1 bg-white/10 hover:bg-white/20 rounded text-[11px] font-mono font-bold"
-            >
-              QUERY SIM800L
-            </button>
-            <button
-              onClick={() => sendSerialCommand('SMS_TEST')}
-              className="px-2.5 py-1 bg-amber-600 hover:bg-amber-500 rounded text-[11px] font-mono font-bold"
-            >
-              TEST SMS
-            </button>
-            <button
-              onClick={() => sendSerialCommand('BUZZER_OFF')}
-              className="px-2.5 py-1 bg-slate-700 hover:bg-slate-600 rounded text-[11px] font-mono font-bold"
-            >
-              MUTE BUZZER
-            </button>
-            <button
-              onClick={() => sendSerialCommand('PFZ')}
-              className="px-2.5 py-1 bg-cyan-600 hover:bg-cyan-500 rounded text-[11px] font-mono font-bold"
-            >
-              SHOW PFZ ON OLED
-            </button>
-            <button
-              onClick={() => sendSerialCommand('SOS')}
-              className="px-2.5 py-1 bg-rose-600 hover:bg-rose-500 rounded text-[11px] font-mono font-bold"
-            >
-              TRIGGER HW SOS
-            </button>
-            <button
-              onClick={() => sendSerialCommand('CLEAR_SOS')}
-              className="px-2.5 py-1 bg-emerald-700 hover:bg-emerald-600 rounded text-[11px] font-mono font-bold"
-            >
-              CLEAR SOS
-            </button>
-          </div>
+          {remoteCmdNote && (
+            <span className="text-[11px] font-mono text-emerald-300 bg-emerald-950/60 px-2.5 py-0.5 rounded border border-emerald-500/40">
+              {remoteCmdNote}
+            </span>
+          )}
         </div>
-      )}
+
+        <div className="flex flex-wrap gap-2">
+          <button
+            onClick={() => sendSerialCommand('BUZZER_OFF')}
+            className="px-2.5 py-1.5 bg-slate-700 hover:bg-slate-600 rounded text-[11px] font-mono font-bold"
+          >
+            MUTE BUZZER
+          </button>
+          <button
+            onClick={() => sendSerialCommand('BUZZER_ON')}
+            className="px-2.5 py-1.5 bg-slate-700 hover:bg-slate-600 rounded text-[11px] font-mono font-bold"
+          >
+            UNMUTE BUZZER
+          </button>
+          <button
+            onClick={() => sendSerialCommand('BUZZER_INV')}
+            className="px-2.5 py-1.5 bg-amber-600 hover:bg-amber-500 rounded text-[11px] font-mono font-bold"
+            title="Click once if your buzzer sounds continuously while status is SILENT (Active-LOW module)"
+          >
+            FLIP BUZZER POLARITY (FIX ALWAYS-ON)
+          </button>
+          <button
+            onClick={() => sendSerialCommand('OBSTACLE_OFF')}
+            className="px-2.5 py-1.5 bg-indigo-700 hover:bg-indigo-600 rounded text-[11px] font-mono font-bold"
+          >
+            DESK MODE (MUTE ULTRASONIC)
+          </button>
+          <button
+            onClick={() => sendSerialCommand('PFZ')}
+            className="px-2.5 py-1.5 bg-cyan-600 hover:bg-cyan-500 rounded text-[11px] font-mono font-bold"
+          >
+            SHOW PFZ ON OLED
+          </button>
+          <button
+            onClick={() => sendSerialCommand('CLEAR_SOS')}
+            className="px-2.5 py-1.5 bg-emerald-700 hover:bg-emerald-600 rounded text-[11px] font-mono font-bold"
+          >
+            CLEAR SOS
+          </button>
+          <button
+            onClick={() => sendSerialCommand('SOS')}
+            className="px-2.5 py-1.5 bg-rose-600 hover:bg-rose-500 rounded text-[11px] font-mono font-bold"
+          >
+            TRIGGER HW SOS
+          </button>
+          {serialConnected && (
+            <>
+              <button
+                onClick={() => sendSerialCommand('PING')}
+                className="px-2.5 py-1.5 bg-white/10 hover:bg-white/20 rounded text-[11px] font-mono font-bold"
+              >
+                PING
+              </button>
+              <button
+                onClick={() => sendSerialCommand('SIM_TEST')}
+                className="px-2.5 py-1.5 bg-white/10 hover:bg-white/20 rounded text-[11px] font-mono font-bold"
+              >
+                QUERY SIM800L
+              </button>
+            </>
+          )}
+        </div>
+      </div>
 
       {/* Live Hardware Diagnostic Cards */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
@@ -597,7 +648,7 @@ export const HardwareLinkView: React.FC<HardwareLinkViewProps> = ({
               }`}
             >
               {activeNode?.sensors?.obstacle_alert
-                ? 'OBSTACLE <50CM!'
+                ? 'OBSTACLE <25CM!'
                 : activeNode?.sensors?.ultrasonic_cm && activeNode.sensors.ultrasonic_cm > 0
                 ? 'CLEAR RANGE'
                 : 'WAITING DATA'}
@@ -613,7 +664,7 @@ export const HardwareLinkView: React.FC<HardwareLinkViewProps> = ({
               </div>
             </div>
             <div className="text-right text-[10px] font-mono text-slate-500">
-              <div>Alert Threshold: &lt; 50 cm</div>
+              <div>Alert Threshold: &lt; 25 cm</div>
               <div>Triggers local Buzzer + OLED</div>
             </div>
           </div>

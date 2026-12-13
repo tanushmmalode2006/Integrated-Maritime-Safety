@@ -69,4 +69,5 @@ apiRouter.get('/audit-logs', dashboardController.getAuditLogs);
 // Physical ESP32 Hardware Ingestion & Diagnostics
 apiRouter.post('/hardware/telemetry', hardwareController.ingestTelemetry);
 apiRouter.post('/hardware/sos', hardwareController.ingestSos);
+apiRouter.post('/hardware/command', hardwareController.sendCommand);
 apiRouter.get('/hardware/status', hardwareController.getStatus);
