@@ -260,7 +260,7 @@ export const App: React.FC = () => {
           });
         }
         fetchData();
-      } else if (type === 'ACK_UPDATE') {
+      } else if (type === 'ACK_UPDATE' || type === 'PFZ_UPDATE') {
         fetchData();
       } else if (type === 'HARDWARE_TELEMETRY' && data) {
         setHardwareNodes((prev) => {
@@ -503,8 +503,11 @@ export const App: React.FC = () => {
         {/* Tab 5: Weather & INCOIS PFZ Advisories */}
         {activeTab === 'advisories' && (
           <WeatherPfzView
+            boats={boats}
             pfzAdvisories={pfzAdvisories}
             weatherForecasts={weatherForecasts}
+            officerName={activeOfficer?.full_name}
+            onRefresh={fetchData}
           />
         )}
 

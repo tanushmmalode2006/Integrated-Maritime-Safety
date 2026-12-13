@@ -11,6 +11,8 @@ export type WsMessageType =
   | 'FLEET_UPDATE'
   | 'POSITION_UPDATE'
   | 'HARDWARE_TELEMETRY'
+  | 'PFZ_UPDATE'
+  | 'PFZ_GUIDANCE'
   | 'SOS_ALERT'
   | 'BOUNDARY_ALERT'
   | 'WEATHER_ALERT'

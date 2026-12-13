@@ -197,6 +197,46 @@ export interface IcgPatrolAsset {
   last_updated: string;
 }
 
+export type SupportedLanguage = 'en' | 'kn' | 'tulu' | 'hi' | 'ml';
+
+export interface BoatPfzGuidance {
+  boat_id: string;
+  boat_name: string;
+  gps_valid: boolean;
+  boat_position: { latitude: number; longitude: number } | null;
+  nearest_pfz: {
+    advisory_id: string;
+    sector: string;
+    category: string;
+    depth_contour_range_m: string;
+    source: string;
+    centroid: { latitude: number; longitude: number };
+    distance_km: number;
+    distance_nm: number;
+    eta_minutes: number;
+    bearing_deg: number;
+    freshness_hrs: number;
+    is_stale: boolean;
+  } | null;
+  direction: {
+    code: 'N' | 'NE' | 'E' | 'SE' | 'S' | 'SW' | 'W' | 'NW';
+    bearing_deg: number;
+    relative_turn: string;
+    labels: Record<SupportedLanguage, string>;
+  } | null;
+  weather_status: {
+    severity: string;
+    sea_condition: string;
+    wind_speed_knots: number;
+    wave_height_m: number;
+    safe_to_proceed: boolean;
+  };
+  messages: Record<SupportedLanguage, string>;
+  oled_compact: string;
+  disclaimer: string;
+  generated_at: string;
+}
+
 export interface PfzAdvisoryRecord {
   id: string;
   advisory_id: string;

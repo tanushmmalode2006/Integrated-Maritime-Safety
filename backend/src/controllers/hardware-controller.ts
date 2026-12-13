@@ -10,6 +10,7 @@ import { Request, Response } from 'express';
 import { db, PositionRecord } from '../database/db';
 import { wsService } from '../websocket/ws-service';
 import { mqttService } from '../mqtt/mqtt-service';
+import { generateBoatPfzGuidance } from '../utils/pfz-advisor';
 
 export interface HardwareNodeStatus {
   boat_id: string;
@@ -192,12 +193,29 @@ export const hardwareController = {
       wsService.broadcast('POSITION_UPDATE', savedPos);
       wsService.broadcast('HARDWARE_TELEMETRY', snapshot);
 
+      // Compute compact live PFZ directional hint to echo right back to ESP32 OLED!
+      let pfzShort = 'PFZ:WAIT GPS';
+      try {
+        const boatRec = await db.getBoatById(boatId);
+        if (boatRec) {
+          const [advisories, forecasts] = await Promise.all([
+            db.getPfzAdvisories(),
+            db.getWeatherForecasts(),
+          ]);
+          const g = generateBoatPfzGuidance({ ...boatRec, latest_position: savedPos }, advisories, forecasts);
+          pfzShort = g.oled_compact;
+        }
+      } catch {
+        // Keep telemetry response resilient
+      }
+
       res.status(200).json({
         status: 'OK',
         boat_id: boatId,
         gps_valid: gpsValid,
         server_boundary_status: savedPos.boundary_status,
         zone_name: savedPos.current_zone_name,
+        pfz_short: pfzShort,
         packet_count: snapshot.packet_count,
         server_time: nowIso,
       });

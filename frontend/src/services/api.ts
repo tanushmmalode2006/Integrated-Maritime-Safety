@@ -11,6 +11,7 @@ import {
   IcgOfficer,
   IcgPatrolAsset,
   HardwareNodeStatus,
+  BoatPfzGuidance,
 } from '../types';
 
 const API_BASE = '/api';
@@ -204,5 +205,39 @@ export const api = {
     });
     if (!res.ok) throw new Error('Failed to ingest hardware SOS');
     return res.json();
+  },
+
+  // Multilingual Layman PFZ Guidance & Import
+  async getBoatPfzGuidance(boatId: string): Promise<BoatPfzGuidance> {
+    const res = await fetch(`${API_BASE}/pfz/boat-guidance/${encodeURIComponent(boatId)}`);
+    if (!res.ok) throw new Error(`Failed to fetch PFZ guidance for ${boatId}`);
+    const data = await res.json();
+    return data.guidance;
+  },
+
+  async broadcastPfzGuidance(boatId: string, language: string, officerName?: string): Promise<any> {
+    const res = await fetch(`${API_BASE}/pfz/broadcast/${encodeURIComponent(boatId)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ language, officer_name: officerName }),
+    });
+    if (!res.ok) throw new Error('Failed to broadcast PFZ guidance to boat');
+    return res.json();
+  },
+
+  async importPfzAdvisory(payload: {
+    sector: string;
+    depth_contour_range_m?: string;
+    category?: string;
+    coordinates_json: [number, number][];
+  }): Promise<PfzAdvisoryRecord> {
+    const res = await fetch(`${API_BASE}/pfz/import`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error('Failed to import PFZ advisory');
+    const data = await res.json();
+    return data.advisory;
   },
 };

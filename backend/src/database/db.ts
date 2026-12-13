@@ -1154,6 +1154,15 @@ class DatabaseService {
     return Array.from(this.memoryPfz.values());
   }
 
+  public async addPfzAdvisory(advisory: Omit<PfzAdvisoryRecord, 'id'>): Promise<PfzAdvisoryRecord> {
+    const record: PfzAdvisoryRecord = {
+      ...advisory,
+      id: `pfz-${Date.now()}`,
+    };
+    this.memoryPfz.set(record.advisory_id, record);
+    return record;
+  }
+
   public async getWeatherForecasts(): Promise<WeatherForecastRecord[]> {
     return Array.from(this.memoryWeather.values());
   }

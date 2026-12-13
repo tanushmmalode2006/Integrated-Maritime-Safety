@@ -85,12 +85,14 @@ export const MaritimeMap: React.FC<MaritimeMapProps> = ({
   const layerGroupsRef = useRef<{
     boundaries: L.LayerGroup;
     pfz: L.LayerGroup;
+    pfzVectors: L.LayerGroup;
     boats: L.LayerGroup;
     icgAssets: L.LayerGroup;
     interceptVectors: L.LayerGroup;
   }>({
     boundaries: L.layerGroup(),
     pfz: L.layerGroup(),
+    pfzVectors: L.layerGroup(),
     boats: L.layerGroup(),
     icgAssets: L.layerGroup(),
     interceptVectors: L.layerGroup(),
@@ -117,6 +119,7 @@ export const MaritimeMap: React.FC<MaritimeMapProps> = ({
 
     layerGroupsRef.current.boundaries.addTo(map);
     layerGroupsRef.current.pfz.addTo(map);
+    layerGroupsRef.current.pfzVectors.addTo(map);
     layerGroupsRef.current.interceptVectors.addTo(map);
     layerGroupsRef.current.boats.addTo(map);
     layerGroupsRef.current.icgAssets.addTo(map);
@@ -289,6 +292,72 @@ export const MaritimeMap: React.FC<MaritimeMapProps> = ({
       group.addLayer(polygon);
     });
   }, [pfzAdvisories, showPfz]);
+
+  // Render Boat-to-Nearest-PFZ Guidance Vector when a vessel is selected
+  useEffect(() => {
+    const vectorGroup = layerGroupsRef.current.pfzVectors;
+    vectorGroup.clearLayers();
+    if (!showPfz || !selectedBoatId || pfzAdvisories.length === 0) return;
+
+    const boat = boats.find((b) => b.boat_id === selectedBoatId);
+    const pos = boat?.latest_position;
+    if (!pos || !pos.gps_valid || (pos.latitude === 0 && pos.longitude === 0)) return;
+
+    const toRad = (d: number) => (d * Math.PI) / 180;
+    const haversineKm = (lat1: number, lon1: number, lat2: number, lon2: number) => {
+      const dLat = toRad(lat2 - lat1);
+      const dLon = toRad(lon2 - lon1);
+      const a =
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+      return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    };
+
+    let bestPfz: PfzAdvisoryRecord | null = null;
+    let bestCenter: [number, number] | null = null;
+    let bestKm = Infinity;
+
+    pfzAdvisories.forEach((pfz) => {
+      const pts = pfz.coordinates_json;
+      if (!pts || pts.length === 0) return;
+      const ring =
+        pts.length > 1 && pts[0][0] === pts[pts.length - 1][0] && pts[0][1] === pts[pts.length - 1][1]
+          ? pts.slice(0, -1)
+          : pts;
+      const latAvg = ring.reduce((s, p) => s + p[1], 0) / ring.length;
+      const lonAvg = ring.reduce((s, p) => s + p[0], 0) / ring.length;
+      const km = haversineKm(pos.latitude, pos.longitude, latAvg, lonAvg);
+      if (km < bestKm) {
+        bestKm = km;
+        bestPfz = pfz;
+        bestCenter = [latAvg, lonAvg];
+      }
+    });
+
+    if (!bestPfz || !bestCenter) return;
+
+    const dLon = toRad(bestCenter[1] - pos.longitude);
+    const y = Math.sin(dLon) * Math.cos(toRad(bestCenter[0]));
+    const x =
+      Math.cos(toRad(pos.latitude)) * Math.sin(toRad(bestCenter[0])) -
+      Math.sin(toRad(pos.latitude)) * Math.cos(toRad(bestCenter[0])) * Math.cos(dLon);
+    const bearing = ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+    const dirs = ['North', 'North-East', 'East', 'South-East', 'South', 'South-West', 'West', 'North-West'];
+    const dirName = dirs[Math.round(bearing / 45) % 8];
+    const distNm = (bestKm / 1.852).toFixed(1);
+
+    const line = L.polyline([[pos.latitude, pos.longitude], bestCenter], {
+      color: '#06B6D4',
+      weight: 2.5,
+      dashArray: '6, 8',
+      opacity: 0.9,
+    });
+    line.bindTooltip(
+      `🐟 Nearest PFZ: ${distNm} NM ${dirName} (${Math.round(bearing)}°)`,
+      { sticky: true, direction: 'top' }
+    );
+    vectorGroup.addLayer(line);
+  }, [boats, selectedBoatId, pfzAdvisories, showPfz]);
 
   // Render ICG Patrol Assets & Intercept Vectors
   useEffect(() => {

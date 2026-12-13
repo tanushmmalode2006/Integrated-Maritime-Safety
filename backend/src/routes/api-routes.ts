@@ -56,6 +56,10 @@ apiRouter.get('/weather/alerts', weatherController.getAlerts);
 // Potential Fishing Zone (PFZ)
 apiRouter.get('/pfz', pfzController.getAdvisories);
 apiRouter.get('/pfz/nearby', pfzController.getNearbyPfz);
+apiRouter.get('/pfz/boat-guidance/:boatId', pfzController.getBoatGuidance);
+apiRouter.get('/pfz/fleet-guidance', pfzController.getFleetGuidance);
+apiRouter.post('/pfz/import', pfzController.importPfz);
+apiRouter.post('/pfz/broadcast/:boatId', pfzController.broadcastGuidance);
 
 // Dashboard Summary & Activity
 apiRouter.get('/dashboard/summary', dashboardController.getSummary);

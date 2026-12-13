@@ -1,6 +1,7 @@
-import React from 'react';
-import { BoatRecord } from '../types';
-import { X, Navigation, Radio, Battery, Compass, Shield, Clock, AlertTriangle } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { BoatPfzGuidance, BoatRecord, SupportedLanguage } from '../types';
+import { api } from '../services/api';
+import { X, Navigation, Radio, Battery, Compass, Shield, Clock, AlertTriangle, Fish, Volume2 } from 'lucide-react';
 
 interface BoatDetailModalProps {
   boat: BoatRecord | null;
@@ -9,8 +10,45 @@ interface BoatDetailModalProps {
 }
 
 export const BoatDetailModal: React.FC<BoatDetailModalProps> = ({ boat, onClose, onViewTrack }) => {
+  const [pfzGuidance, setPfzGuidance] = useState<BoatPfzGuidance | null>(null);
+  const [pfzLang, setPfzLang] = useState<SupportedLanguage>('kn');
+
+  useEffect(() => {
+    if (!boat) {
+      setPfzGuidance(null);
+      return;
+    }
+    let cancelled = false;
+    api.getBoatPfzGuidance(boat.boat_id)
+      .then((res) => {
+        if (!cancelled) setPfzGuidance(res);
+      })
+      .catch(() => {
+        if (!cancelled) setPfzGuidance(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [boat?.boat_id, boat?.latest_position?.latitude, boat?.latest_position?.longitude]);
+
   if (!boat) return null;
   const pos = boat.latest_position;
+
+  const speakGuidance = () => {
+    if (!pfzGuidance || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(pfzGuidance.messages[pfzLang]);
+    const voiceMap: Record<SupportedLanguage, string> = {
+      en: 'en-IN',
+      kn: 'kn-IN',
+      tulu: 'kn-IN',
+      hi: 'hi-IN',
+      ml: 'ml-IN',
+    };
+    utterance.lang = voiceMap[pfzLang];
+    utterance.rate = 0.92;
+    window.speechSynthesis.speak(utterance);
+  };
 
   return (
     <>
@@ -132,6 +170,48 @@ export const BoatDetailModal: React.FC<BoatDetailModalProps> = ({ boat, onClose,
             <div className="flex justify-between"><span className="text-slate-500">Owner Phone:</span> <span className="font-semibold text-sky-600 dark:text-sky-400">{boat.owner_phone}</span></div>
             <div className="flex justify-between"><span className="text-slate-500">Home Port:</span> <span className="font-semibold text-slate-800 dark:text-white">{boat.base_port}</span></div>
           </div>
+
+          {/* Nearest PFZ Layman Guidance Card */}
+          {pfzGuidance && pfzGuidance.nearest_pfz && pfzGuidance.direction && (
+            <div className="p-3.5 rounded-lg bg-cyan-50/70 border border-cyan-200 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-cyan-800">
+                  <Fish className="w-3.5 h-3.5" />
+                  Nearest PFZ ({pfzGuidance.nearest_pfz.distance_nm} NM {pfzGuidance.direction.code})
+                </div>
+                <button
+                  onClick={speakGuidance}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-cyan-600 hover:bg-cyan-700 text-white text-[10px] font-bold"
+                  title="Read aloud in local coastal language"
+                >
+                  <Volume2 className="w-3 h-3" />
+                  Speak
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {(['en', 'kn', 'tulu', 'hi', 'ml'] as SupportedLanguage[]).map((lang) => (
+                  <button
+                    key={lang}
+                    onClick={() => setPfzLang(lang)}
+                    className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase border ${
+                      pfzLang === lang
+                        ? 'bg-navy-900 text-white border-navy-900'
+                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    {lang === 'kn' ? 'ಕನ್ನಡ' : lang === 'tulu' ? 'ತುಳು' : lang === 'hi' ? 'हिन्दी' : lang === 'ml' ? 'മലയാളം' : 'EN'}
+                  </button>
+                ))}
+              </div>
+              <p className="text-xs text-slate-800 leading-relaxed font-medium">
+                {pfzGuidance.messages[pfzLang]}
+              </p>
+              <div className="text-[10px] text-cyan-800 font-mono flex items-center justify-between pt-1 border-t border-cyan-200/70">
+                <span>Bear: {pfzGuidance.nearest_pfz.bearing_deg}° ({pfzGuidance.direction.relative_turn.replace('_', ' ')})</span>
+                <span>Est: ~{pfzGuidance.nearest_pfz.eta_minutes} mins @ 8kt</span>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
