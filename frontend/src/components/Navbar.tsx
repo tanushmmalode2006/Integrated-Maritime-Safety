@@ -91,6 +91,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     { id: 'playback', label: 'Track Playback' },
     { id: 'sos', label: 'SOS Incident Desk', badge: activeSosCount },
     { id: 'advisories', label: 'Weather & INCOIS PFZ' },
+    { id: 'fisherman', label: 'Fisherman View' },
     { id: 'simulator', label: 'Maritime Simulator' },
     { id: 'audit', label: 'Command Audit Logs' },
   ];

@@ -27,6 +27,7 @@ interface WeatherPfzViewProps {
   weatherForecasts: WeatherForecastRecord[];
   officerName?: string;
   onRefresh?: () => void;
+  onOpenFishermanView?: (boatId: string) => void;
 }
 
 const LANGUAGE_OPTIONS: Array<{ id: SupportedLanguage; label: string; native: string; speechLang: string }> = [
@@ -43,6 +44,7 @@ export const WeatherPfzView: React.FC<WeatherPfzViewProps> = ({
   weatherForecasts,
   officerName,
   onRefresh,
+  onOpenFishermanView,
 }) => {
   // Prefer LIVE_HW_01 if it has a valid GPS fix, otherwise BOAT_001
   const [selectedBoatId, setSelectedBoatId] = useState<string>(() => {
@@ -53,6 +55,8 @@ export const WeatherPfzView: React.FC<WeatherPfzViewProps> = ({
   const [guidance, setGuidance] = useState<BoatPfzGuidance | null>(null);
   const [loadingGuidance, setLoadingGuidance] = useState<boolean>(false);
   const [broadcastFeedback, setBroadcastFeedback] = useState<string>('');
+  const [deliverSms, setDeliverSms] = useState<boolean>(true);
+  const [fishermanPhone, setFishermanPhone] = useState<string>('+919845012345');
   const [isSpeaking, setIsSpeaking] = useState<boolean>(false);
 
   // Import PFZ Form state
@@ -81,6 +85,13 @@ export const WeatherPfzView: React.FC<WeatherPfzViewProps> = ({
     loadGuidance();
   }, [loadGuidance, pfzAdvisories, boats]);
 
+  useEffect(() => {
+    const matched = boats.find((b) => b.boat_id === selectedBoatId);
+    if (matched?.owner_phone) {
+      setFishermanPhone(matched.owner_phone);
+    }
+  }, [selectedBoatId, boats]);
+
   const handleSpeakAdvisory = () => {
     if (!guidance || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     window.speechSynthesis.cancel();
@@ -98,11 +109,17 @@ export const WeatherPfzView: React.FC<WeatherPfzViewProps> = ({
   const handlePushToBoat = async () => {
     if (!selectedBoatId) return;
     try {
-      const res = await api.broadcastPfzGuidance(selectedBoatId, language, officerName);
+      const res = await api.broadcastPfzGuidance(selectedBoatId, language, officerName, {
+        deliver_sms: deliverSms,
+        phone_number: fishermanPhone,
+      });
+      const smsStatus = res.delivery_channels?.sms
+        ? ` • SMS: ${res.delivery_channels.sms.status_text}`
+        : '';
       setBroadcastFeedback(
-        `Sent to ${selectedBoatId} (OLED: "${res.oled_compact}" • MQTT + Audit Logged)`
+        `Delivered to ${selectedBoatId}: OLED Screen Queued ("${res.oled_compact}") • MQTT + Wheelhouse Audio${smsStatus}`
       );
-      setTimeout(() => setBroadcastFeedback(''), 6000);
+      setTimeout(() => setBroadcastFeedback(''), 8000);
       onRefresh?.();
     } catch (err: any) {
       alert(`Broadcast error: ${err.message}`);
@@ -348,7 +365,28 @@ export const WeatherPfzView: React.FC<WeatherPfzViewProps> = ({
               )}
             </div>
 
-            {/* Interactive Actions: Speak Out Loud & Push to Boat */}
+            {/* Fisherman Phone + SMS Delivery Options */}
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <label className="flex items-center gap-2 font-bold text-slate-800 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={deliverSms}
+                  onChange={(e) => setDeliverSms(e.target.checked)}
+                  className="rounded border-slate-300 text-blue-900"
+                />
+                <span>Also Send SMS to Fisherman Phone:</span>
+              </label>
+              <input
+                type="text"
+                value={fishermanPhone}
+                onChange={(e) => setFishermanPhone(e.target.value)}
+                disabled={!deliverSms}
+                placeholder="+919845012345"
+                className="px-2.5 py-1 rounded border border-slate-300 bg-white font-mono text-xs text-slate-900 disabled:opacity-50"
+              />
+            </div>
+
+            {/* Interactive Actions: Speak Out Loud, Deliver to Fisherman Boat, & Open Fisherman Screen */}
             <div className="flex flex-wrap items-center gap-3">
               <button
                 onClick={handleSpeakAdvisory}
@@ -365,8 +403,18 @@ export const WeatherPfzView: React.FC<WeatherPfzViewProps> = ({
                 className="px-4 py-2.5 bg-blue-900 hover:bg-blue-800 text-white font-bold text-xs rounded-xl shadow flex items-center gap-2 transition-colors"
               >
                 <Send className="w-4 h-4 text-cyan-300" />
-                <span>Push Guidance to Boat OLED &amp; MQTT</span>
+                <span>Deliver to Fisherman (OLED + SMS + Voice)</span>
               </button>
+
+              {onOpenFishermanView && (
+                <button
+                  onClick={() => onOpenFishermanView(selectedBoatId)}
+                  className="px-4 py-2.5 bg-cyan-700 hover:bg-cyan-800 text-white font-bold text-xs rounded-xl shadow flex items-center gap-2 transition-colors"
+                >
+                  <Fish className="w-4 h-4 text-amber-300" />
+                  <span>Open Fisherman Boat Screen</span>
+                </button>
+              )}
             </div>
 
             {broadcastFeedback && (

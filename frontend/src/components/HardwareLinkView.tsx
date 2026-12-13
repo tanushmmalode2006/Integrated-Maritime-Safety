@@ -59,14 +59,19 @@ export const HardwareLinkView: React.FC<HardwareLinkViewProps> = ({
       try {
         const payload = JSON.parse(jsonStr);
         payload.comm_mode = 'USB_SERIAL_BRIDGE';
-        await api.ingestHardwareTelemetry(payload);
+        const ack = await api.ingestHardwareTelemetry(payload);
         setPacketsForwarded((n) => n + 1);
+        if (ack?.pfz_target?.valid && writerRef.current) {
+          const t = ack.pfz_target;
+          const syncLine = `PFZ_SYNC:${t.lat},${t.lon},${ack.pfz_short || ''},${t.alert_now ? 1 : 0},${t.sector || 'INCOIS ZONE'}\n`;
+          writerRef.current.write(syncLine).catch(() => {});
+        }
         appendLog(
           `TELEMETRY -> ${payload.boat_id} | GPS: ${
             payload.gps_valid
               ? `${Number(payload.latitude).toFixed(5)}°N, ${Number(payload.longitude).toFixed(5)}°E (${payload.satellites} sats)`
               : `SEARCHING (${payload.satellites ?? 0} sats, ${payload.gps_chars ?? '?'} NMEA bytes)`
-          } | DHT11: ${payload.dht11_ok ? `${payload.temperature_c}°C ${payload.humidity_pct}%` : '--'} | US: ${
+          } | ${ack?.pfz_short || 'PFZ:--'} | US: ${
             payload.ultrasonic_cm > 0 ? `${payload.ultrasonic_cm}cm` : '--'
           } | CSQ: ${payload.sim800l_csq ?? 99}`
         );
@@ -321,6 +326,12 @@ export const HardwareLinkView: React.FC<HardwareLinkViewProps> = ({
               className="px-2.5 py-1 bg-slate-700 hover:bg-slate-600 rounded text-[11px] font-mono font-bold"
             >
               MUTE BUZZER
+            </button>
+            <button
+              onClick={() => sendSerialCommand('PFZ')}
+              className="px-2.5 py-1 bg-cyan-600 hover:bg-cyan-500 rounded text-[11px] font-mono font-bold"
+            >
+              SHOW PFZ ON OLED
             </button>
             <button
               onClick={() => sendSerialCommand('SOS')}

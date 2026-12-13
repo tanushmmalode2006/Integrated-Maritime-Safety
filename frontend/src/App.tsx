@@ -14,6 +14,7 @@ import { IcgDispatchModal } from './components/IcgDispatchModal';
 import { GovDirectoryModal } from './components/GovDirectoryModal';
 import { GovFooter } from './components/GovFooter';
 import { HardwareLinkView } from './components/HardwareLinkView';
+import { FishermanAdvisoryView } from './components/FishermanAdvisoryView';
 import { maritimeAudio } from './utils/audio';
 import { api } from './services/api';
 import { wsClient } from './services/websocket';
@@ -65,6 +66,8 @@ export const App: React.FC = () => {
   const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>([]);
   const [icgAssets, setIcgAssets] = useState<IcgPatrolAsset[]>([]);
   const [hardwareNodes, setHardwareNodes] = useState<HardwareNodeStatus[]>([]);
+  const [fishermanBoatId, setFishermanBoatId] = useState<string>('LIVE_HW_01');
+  const [lastPfzBroadcast, setLastPfzBroadcast] = useState<any>(null);
 
   // Selected State & Modals
   const [selectedBoat, setSelectedBoat] = useState<BoatRecord | null>(null);
@@ -261,6 +264,9 @@ export const App: React.FC = () => {
         }
         fetchData();
       } else if (type === 'ACK_UPDATE' || type === 'PFZ_UPDATE') {
+        fetchData();
+      } else if (type === 'PFZ_GUIDANCE' && data) {
+        setLastPfzBroadcast(data);
         fetchData();
       } else if (type === 'HARDWARE_TELEMETRY' && data) {
         setHardwareNodes((prev) => {
@@ -508,6 +514,20 @@ export const App: React.FC = () => {
             weatherForecasts={weatherForecasts}
             officerName={activeOfficer?.full_name}
             onRefresh={fetchData}
+            onOpenFishermanView={(boatId) => {
+              setFishermanBoatId(boatId);
+              setActiveTab('fisherman');
+            }}
+          />
+        )}
+
+        {/* Tab: Dedicated Boat Wheelhouse Screen for Fisherman */}
+        {activeTab === 'fisherman' && (
+          <FishermanAdvisoryView
+            boats={boats}
+            pfzAdvisories={pfzAdvisories}
+            initialBoatId={fishermanBoatId}
+            incomingBroadcast={lastPfzBroadcast}
           />
         )}
 

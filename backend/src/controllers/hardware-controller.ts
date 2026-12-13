@@ -63,6 +63,22 @@ export interface HardwareNodeStatus {
 
 const hardwareNodes = new Map<string, HardwareNodeStatus>();
 
+interface PendingPfzPush {
+  requestedAt: string;
+  officerName: string;
+  language: string;
+  alertNow: boolean;
+}
+
+const pendingPfzDeliveries = new Map<string, PendingPfzPush>();
+
+export function queueBoatPfzDelivery(boatId: string, opts: Omit<PendingPfzPush, 'requestedAt'>): void {
+  pendingPfzDeliveries.set(boatId, {
+    ...opts,
+    requestedAt: new Date().toISOString(),
+  });
+}
+
 function csqToDbm(csq: number): number | null {
   if (isNaN(csq) || csq < 0 || csq > 31 || csq === 99) return null;
   return -113 + csq * 2;
@@ -193,8 +209,37 @@ export const hardwareController = {
       wsService.broadcast('POSITION_UPDATE', savedPos);
       wsService.broadcast('HARDWARE_TELEMETRY', snapshot);
 
-      // Compute compact live PFZ directional hint to echo right back to ESP32 OLED!
+      // Compute compact live PFZ directional hint & exact offline target coordinates for ESP32 NVS cache
       let pfzShort = 'PFZ:WAIT GPS';
+      let pfzTarget: {
+        valid: boolean;
+        lat: number;
+        lon: number;
+        sector: string;
+        dist_nm: number;
+        dir: string;
+        bearing_deg: number;
+        eta_min: number;
+        safe: boolean;
+        alert_now: boolean;
+      } = {
+        valid: false,
+        lat: 0,
+        lon: 0,
+        sector: 'N/A',
+        dist_nm: 0,
+        dir: 'N/A',
+        bearing_deg: 0,
+        eta_min: 0,
+        safe: true,
+        alert_now: false,
+      };
+
+      const pendingPush = pendingPfzDeliveries.get(boatId);
+      if (pendingPush) {
+        pendingPfzDeliveries.delete(boatId);
+      }
+
       try {
         const boatRec = await db.getBoatById(boatId);
         if (boatRec) {
@@ -204,6 +249,20 @@ export const hardwareController = {
           ]);
           const g = generateBoatPfzGuidance({ ...boatRec, latest_position: savedPos }, advisories, forecasts);
           pfzShort = g.oled_compact;
+          if (g.nearest_pfz && g.direction) {
+            pfzTarget = {
+              valid: true,
+              lat: Number(g.nearest_pfz.centroid.latitude.toFixed(5)),
+              lon: Number(g.nearest_pfz.centroid.longitude.toFixed(5)),
+              sector: g.nearest_pfz.sector.slice(0, 22),
+              dist_nm: g.nearest_pfz.distance_nm,
+              dir: g.direction.code,
+              bearing_deg: g.nearest_pfz.bearing_deg,
+              eta_min: g.nearest_pfz.eta_minutes,
+              safe: g.weather_status.safe_to_proceed,
+              alert_now: Boolean(pendingPush?.alertNow),
+            };
+          }
         }
       } catch {
         // Keep telemetry response resilient
@@ -216,6 +275,7 @@ export const hardwareController = {
         server_boundary_status: savedPos.boundary_status,
         zone_name: savedPos.current_zone_name,
         pfz_short: pfzShort,
+        pfz_target: pfzTarget,
         packet_count: snapshot.packet_count,
         server_time: nowIso,
       });

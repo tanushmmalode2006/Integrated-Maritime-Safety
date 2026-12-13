@@ -215,11 +215,21 @@ export const api = {
     return data.guidance;
   },
 
-  async broadcastPfzGuidance(boatId: string, language: string, officerName?: string): Promise<any> {
+  async broadcastPfzGuidance(
+    boatId: string,
+    language: string,
+    officerName?: string,
+    options?: { deliver_sms?: boolean; phone_number?: string }
+  ): Promise<any> {
     const res = await fetch(`${API_BASE}/pfz/broadcast/${encodeURIComponent(boatId)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ language, officer_name: officerName }),
+      body: JSON.stringify({
+        language,
+        officer_name: officerName,
+        deliver_sms: Boolean(options?.deliver_sms),
+        phone_number: options?.phone_number,
+      }),
     });
     if (!res.ok) throw new Error('Failed to broadcast PFZ guidance to boat');
     return res.json();
