@@ -390,6 +390,12 @@ export const HardwareLinkView: React.FC<HardwareLinkViewProps> = ({
                 PING
               </button>
               <button
+                onClick={() => sendSerialCommand('GPS_DIAG')}
+                className="px-2.5 py-1.5 bg-sky-700 hover:bg-sky-600 rounded text-[11px] font-mono font-bold"
+              >
+                GPS DIAG (RAW NMEA)
+              </button>
+              <button
                 onClick={() => sendSerialCommand('SIM_TEST')}
                 className="px-2.5 py-1.5 bg-white/10 hover:bg-white/20 rounded text-[11px] font-mono font-bold"
               >
