@@ -2,6 +2,8 @@ node_modules
 dist
 build
 .env
+.env.local
+.env.*.local
 *.log
 .DS_Store
 *.pio
@@ -10,3 +12,9 @@ build
 .idea/
 coverage/
 tmp/
+__pycache__/
+*.pyc
+**/__pycache__/
+secrets.h
+**/secrets.h
+*.secret.*
