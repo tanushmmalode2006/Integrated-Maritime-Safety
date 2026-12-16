@@ -6,9 +6,10 @@ The National Institute of Engineering (NIE), Mysuru — Department of Electronic
 
 **Project Team:**
 - **Tanush M Malode** (`4NI25EC166`)
-- **Skanda Bharadwaj H A** (`4NI25EC146`)
+- **Sarabjot Singh** (`4NI25EC137`)
 - **Shivani K G** (`4NI25EC142`)
 - **Soundarya M S** (`4NI25EC150`)
+- **Skanda Bharadwaj H A** (`4NI25EC146`)
 
 **Faculty Guide:**  
 Mr. Nitesh K A, Assistant Professor, Department of ECE
